@@ -23,15 +23,17 @@ export interface ProjectTextInput {
 }
 
 export function projectTextSlide(input: ProjectTextInput): ProjectionContent<LiveTextBody> {
+  const hasTamil = /[\u0B80-\u0BFF]/.test(input.text);
+  const mode = hasTamil ? "ta" : "en";
   const overlay: TextOverlay = {
     reference: input.title,
-    referenceEn: input.title,
-    referenceTa: input.title,
+    referenceEn: hasTamil ? "" : input.title,
+    referenceTa: hasTamil ? input.title : "",
     text: input.text,
-    textEn: input.text,
-    textTa: input.text,
+    textEn: hasTamil ? "" : input.text,
+    textTa: hasTamil ? input.text : "",
     translation: "",
-    mode: "both",
+    mode,
     kind: "live_text",
   };
   const groups = useTextFormat.getState().groups;
