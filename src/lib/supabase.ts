@@ -19,9 +19,12 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 });
 
 /**
- * Public Worship Catalog Fallback Client (For Songs & Scripture when not present in local/custom Supabase)
+ * Public Worship Catalog Fallback Client (For Songs & Scripture when hosted in a separate Supabase project)
+ * Uses VITE_CATALOG_SUPABASE_URL / VITE_CATALOG_SUPABASE_ANON_KEY when configured,
+ * otherwise falls back to the primary Supabase client.
  */
-const PUBLIC_CATALOG_URL = "https://opygyrrmtfvwwatxqhft.supabase.co";
-const PUBLIC_CATALOG_KEY = "sb_publishable_nFY3m45q59Q0_cgZ4lbztA_mUKq7Ls6";
+const catalogUrl = import.meta.env.VITE_CATALOG_SUPABASE_URL;
+const catalogKey = import.meta.env.VITE_CATALOG_SUPABASE_ANON_KEY;
 
-export const catalogSupabase = createClient(PUBLIC_CATALOG_URL, PUBLIC_CATALOG_KEY);
+export const catalogSupabase =
+  catalogUrl && catalogKey ? createClient(catalogUrl, catalogKey) : supabase;

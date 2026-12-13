@@ -196,29 +196,34 @@ async function progressiveFetchFromSupabase(): Promise<Song[]> {
       const pageSize = 1000;
       const totalPages = Math.ceil(total / pageSize);
 
-      const allRows: RawSong[] = [...(initialBatch as RawSong[] || [])];
+      const allRows: RawSong[] = [...((initialBatch as RawSong[]) || [])];
 
-      for (let page = 1; page < totalPages; page++) {
+      // Fetch remaining rows starting right after 0..149 without skipping 150..999
+      let cursor = allRows.length;
+      while (cursor < total) {
         // Yield to main thread between batches to keep navigation 100% smooth
         await new Promise((r) => setTimeout(r, 60));
 
-        const start = page * pageSize;
-        const end = start + pageSize - 1;
+        const start = cursor;
+        const end = Math.min(start + pageSize - 1, total - 1);
         const { data: pageData, error } = await client
           .from("songs")
           .select("id, title, content, scale, updated_at")
+          .order("id", { ascending: true })
           .range(start, end);
 
         if (error) {
-          logger.warn(`[Songs] Error streaming page ${page}:`, error);
+          logger.warn(`[Songs] Error streaming rows ${start}-${end}:`, error);
+          cursor += pageSize;
           continue;
         }
 
-        if (pageData && pageData.length > 0) {
-          allRows.push(...(pageData as RawSong[]));
-          const newSongs = (pageData as RawSong[]).map(buildFromRaw);
-          cache = [...(cache || []), ...newSongs];
-        }
+        if (!pageData || pageData.length === 0) break;
+
+        allRows.push(...(pageData as RawSong[]));
+        const newSongs = (pageData as RawSong[]).map(buildFromRaw);
+        cache = [...(cache || []), ...newSongs];
+        cursor += pageData.length;
       }
 
       // Precompute and store in IndexedDB once background stream is complete
