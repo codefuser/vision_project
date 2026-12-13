@@ -35,7 +35,6 @@ export function MobileRemoteApp() {
   const {
     status,
     sessionId,
-    salt,
     errorMessage,
     currentLive,
     blackScreen,
@@ -43,8 +42,12 @@ export function MobileRemoteApp() {
     recentHistory,
     remoteControlMode,
     isHostDisabled,
+    isResuming,
+    isReconnecting,
     setSessionCredentials,
     authenticate,
+    resumeSession,
+    reconnectIfNeeded,
     setRemoteControlMode,
     setActiveTab,
     sendCommand,
@@ -60,7 +63,7 @@ export function MobileRemoteApp() {
   const [showRecentSheet, setShowRecentSheet] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
 
-  // Parse URL query parameters on mount
+  // Parse URL query parameters on mount and auto-resume saved session if available
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -70,10 +73,94 @@ export function MobileRemoteApp() {
 
     if (s && slt) {
       setSessionCredentials(s, slt);
-    } else {
-      restoreSavedSession();
+      void resumeSession(s, slt);
+    } else if (restoreSavedSession()) {
+      void resumeSession();
     }
-  }, [setSessionCredentials, restoreSavedSession]);
+  }, [setSessionCredentials, restoreSavedSession, resumeSession]);
+
+  // Prevent accidental pull-to-refresh on mobile browsers while on /remote
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehaviorY;
+    const prevBodyOverscroll = document.body.style.overscrollBehaviorY;
+    document.documentElement.style.overscrollBehaviorY = "none";
+    document.body.style.overscrollBehaviorY = "none";
+    return () => {
+      document.documentElement.style.overscrollBehaviorY = prevHtmlOverscroll;
+      document.body.style.overscrollBehaviorY = prevBodyOverscroll;
+    };
+  }, []);
+
+  // Warn before accidental browser refresh/close while connected, and auto-reconnect on wake/online
+  useEffect(() => {
+    if (typeof window === "undefined" || status !== "connected") return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const handleWake = () => {
+      if (document.visibilityState === "visible") {
+        reconnectIfNeeded();
+      }
+    };
+    const handleOnline = () => {
+      reconnectIfNeeded();
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    document.addEventListener("visibilitychange", handleWake);
+    window.addEventListener("online", handleOnline);
+
+    // Keep screen awake during live remote operation if browser supports Wake Lock API
+    let wakeLock: { release?: () => Promise<void> } | null = null;
+    const requestWakeLock = async () => {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+        };
+        if (nav.wakeLock && document.visibilityState === "visible") {
+          wakeLock = await nav.wakeLock.request("screen");
+        }
+      } catch {
+        // Ignore unsupported or battery-saver restrictions
+      }
+    };
+    void requestWakeLock();
+
+    const handleWakeVisibility = () => {
+      if (document.visibilityState === "visible" && !wakeLock) {
+        void requestWakeLock();
+      }
+    };
+    document.addEventListener("visibilitychange", handleWakeVisibility);
+
+    // Periodic heartbeat every 20s so laptop device list stays live
+    const hb = setInterval(() => {
+      const { channel, clientId, sessionId: sid } = useRemoteClient.getState();
+      if (channel && sid) {
+        void channel.send({
+          type: "broadcast",
+          event: "msg",
+          payload: { type: "HEARTBEAT", clientId, sessionId: sid },
+        });
+      }
+    }, 20000);
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      document.removeEventListener("visibilitychange", handleWake);
+      document.removeEventListener("visibilitychange", handleWakeVisibility);
+      window.removeEventListener("online", handleOnline);
+      clearInterval(hb);
+      try {
+        void wakeLock?.release?.();
+      } catch {
+        // Ignore
+      }
+    };
+  }, [status, reconnectIfNeeded]);
 
   const handleConnect = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -98,8 +185,9 @@ export function MobileRemoteApp() {
     setSessionCredentials(scannedSessionId, scannedSalt);
   };
 
-  // Helper for live song transport
+  // Helper for live song / verse transport
   const isLiveSong = currentLive?.type === "song_slide";
+  const isLiveVerse = currentLive?.type === "bible_verse";
   const songSlideIndex =
     typeof currentLive?.metadata?.slideIndex === "number"
       ? (currentLive.metadata.slideIndex as number)
@@ -172,10 +260,28 @@ export function MobileRemoteApp() {
     );
   }
 
-  // ── STATE 2: ENTER PASSWORD ─────────────────────────────────────────────────
+  // ── STATE 2: RESUMING OR ENTER PASSWORD ─────────────────────────────────────
   if (status !== "connected") {
+    if (isResuming) {
+      return (
+        <div className="min-h-screen bg-gradient-to-b from-background via-background/95 to-muted/20 text-foreground flex flex-col items-center justify-center p-4 select-none overscroll-none">
+          <div className="w-full max-w-sm space-y-4 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary border border-primary/20 mx-auto flex items-center justify-center shadow-lg">
+              <RefreshCw className="w-8 h-8 animate-spin" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight">Reconnecting to Projector...</h1>
+              <p className="text-xs text-muted-foreground mt-1">
+                Restoring your active remote control session ({sessionId})
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div className="min-h-screen bg-gradient-to-b from-background via-background/95 to-muted/20 text-foreground flex flex-col items-center justify-center p-4 select-none">
+      <div className="min-h-screen bg-gradient-to-b from-background via-background/95 to-muted/20 text-foreground flex flex-col items-center justify-center p-4 select-none overscroll-none">
         <div className="w-full max-w-sm space-y-5 text-center">
           <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary border border-primary/20 mx-auto flex items-center justify-center shadow-lg ring-4 ring-primary/5">
             <ShieldCheck className="w-8 h-8" />
@@ -231,7 +337,7 @@ export function MobileRemoteApp() {
 
           <button
             type="button"
-            onClick={disconnect}
+            onClick={() => disconnect(true)}
             className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4 cursor-pointer transition"
           >
             Scan a different session
@@ -243,7 +349,7 @@ export function MobileRemoteApp() {
 
   // ── STATE 3: AUTHENTICATED REMOTE CONTROLLER ────────────────────────────────
   return (
-    <div className="fixed inset-0 flex flex-col bg-background text-foreground overflow-hidden select-none">
+    <div className="fixed inset-0 flex flex-col bg-background text-foreground overflow-hidden select-none overscroll-none">
       {/* Recent History Sheet Drawer */}
       {showRecentSheet && (
         <MobileRecentSheet onClose={() => setShowRecentSheet(false)} />
@@ -256,9 +362,28 @@ export function MobileRemoteApp() {
       <header className="h-14 px-3 border-b border-border/80 bg-card/85 backdrop-blur-md flex items-center justify-between shrink-0 z-20 shadow-xs">
         {/* Connection & Session Badge */}
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <span className="text-[11px] font-bold text-emerald-400 tracking-tight">ONLINE</span>
+          <div
+            className={cn(
+              "flex items-center gap-1.5 px-2.5 py-1 rounded-full border",
+              isReconnecting
+                ? "bg-amber-500/10 border-amber-500/30"
+                : "bg-emerald-500/10 border-emerald-500/25",
+            )}
+          >
+            <span
+              className={cn(
+                "w-2 h-2 rounded-full shrink-0",
+                isReconnecting ? "bg-amber-400 animate-ping" : "bg-emerald-500 animate-pulse",
+              )}
+            />
+            <span
+              className={cn(
+                "text-[11px] font-bold tracking-tight",
+                isReconnecting ? "text-amber-300" : "text-emerald-400",
+              )}
+            >
+              {isReconnecting ? "RECONNECTING" : "ONLINE"}
+            </span>
           </div>
           <span className="text-[11px] font-mono text-muted-foreground hidden sm:inline">
             {sessionId}
@@ -344,7 +469,7 @@ export function MobileRemoteApp() {
           {/* Disconnect */}
           <button
             type="button"
-            onClick={disconnect}
+            onClick={() => disconnect(false)}
             className="h-8.5 w-8.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 flex items-center justify-center cursor-pointer transition active:scale-95"
             title="Disconnect session"
           >
@@ -418,15 +543,15 @@ export function MobileRemoteApp() {
             </div>
           </div>
 
-          {/* Quick Slide Navigation Buttons (if projecting song or queue) */}
-          {isLiveSong && (
+          {/* Quick Slide / Verse Navigation Buttons */}
+          {(isLiveSong || isLiveVerse) && (
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => sendCommand({ action: "TRANSPORT", subAction: "PREV" })}
-                disabled={songSlideIndex !== undefined && songSlideIndex <= 0}
+                disabled={isLiveSong && songSlideIndex !== undefined && songSlideIndex <= 0}
                 className="h-8 w-8 rounded-lg bg-secondary/80 hover:bg-secondary text-secondary-foreground flex items-center justify-center disabled:opacity-30 cursor-pointer active:scale-95 transition"
-                title="Previous Slide"
+                title={isLiveVerse ? "Previous Verse" : "Previous Slide"}
               >
                 <SkipBack className="w-3.5 h-3.5" />
               </button>
@@ -434,12 +559,13 @@ export function MobileRemoteApp() {
                 type="button"
                 onClick={() => sendCommand({ action: "TRANSPORT", subAction: "NEXT" })}
                 disabled={
+                  isLiveSong &&
                   songSlideIndex !== undefined &&
                   songTotalSlides !== undefined &&
                   songSlideIndex >= songTotalSlides - 1
                 }
                 className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center disabled:opacity-30 cursor-pointer active:scale-95 transition shadow-xs"
-                title="Next Slide"
+                title={isLiveVerse ? "Next Verse" : "Next Slide"}
               >
                 <SkipForward className="w-3.5 h-3.5" />
               </button>

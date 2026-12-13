@@ -37,6 +37,15 @@ export interface RemoteRecentItem {
   metadata?: Record<string, any>;
 }
 
+export interface RemoteRecentVerseItem {
+  book: number;
+  chapter: number;
+  verse: number;
+  ref: string;
+  text: string;
+  at: number;
+}
+
 export interface RemoteHostSyncState {
   activeTab?: ActiveRemoteTab;
   searchQuery?: {
@@ -70,6 +79,7 @@ export interface RemoteHostSyncState {
   } | null;
   blackScreen: boolean;
   recentHistory: RemoteRecentItem[];
+  recentVerses?: RemoteRecentVerseItem[];
   mediaList: Array<{
     id: string;
     name: string;
@@ -91,6 +101,17 @@ export interface RemoteAuthRequestPayload {
   type: "AUTH_REQUEST";
   clientNonce: string;
   authProof: string;
+  device: {
+    id: string;
+    name: string;
+    userAgent: string;
+  };
+}
+
+export interface RemoteAuthResumePayload {
+  type: "AUTH_RESUME";
+  clientNonce: string;
+  sessionToken: string;
   device: {
     id: string;
     name: string;
@@ -182,6 +203,7 @@ export type RemoteCommandAction =
   | {
       action: "SYNC_SELECT_SONG";
       songId: number | null;
+      syncLaptop?: boolean;
     }
   | {
       action: "SYNC_SELECT_TEXT";
@@ -197,6 +219,7 @@ export type RemoteCommandAction =
   | {
       action: "SEARCH_SONGS";
       query: string;
+      filter?: "all" | "recent" | "mine" | "favorites";
       requestId: string;
     }
   | {
@@ -229,6 +252,10 @@ export interface RemoteSongSearchResultsPayload {
     title: string;
     slides: string[];
     scale: string;
+    firstLine?: string;
+    matchedLine?: string;
+    isMine?: boolean;
+    isFavorite?: boolean;
   }>;
 }
 
@@ -260,6 +287,7 @@ export interface RemoteHeartbeatPayload {
 
 export type RemoteBroadcastMessage =
   | RemoteAuthRequestPayload
+  | RemoteAuthResumePayload
   | RemoteAuthResponsePayload
   | RemoteStateSyncPayload
   | RemoteStateDeltaPayload

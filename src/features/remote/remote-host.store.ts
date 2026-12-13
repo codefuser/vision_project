@@ -24,8 +24,13 @@ import { projectTextSlide } from "@/projection/adapters/text.adapter";
 import { useWorkspace, type WorkspaceTab } from "@/features/workspace/workspace.store";
 import { useBibleStore } from "@/lib/bible/store";
 import { useSongsStore } from "@/lib/songs/store";
-import { getSongs, loadSongs } from "@/lib/songs/loader";
+import { getSongs, loadSongs, type Song } from "@/lib/songs/loader";
 import { searchSongs } from "@/lib/songs/search";
+import { truncateGraphemes } from "@/lib/songs/grapheme";
+import { useSongsRecent } from "@/stores/songs-recent.store";
+import { useBibleRecent } from "@/stores/bible-recent.store";
+import { BIBLE_BOOKS } from "@/lib/bible/books";
+import { generateVideoThumb } from "@/lib/thumbnails";
 import { getBible, loadBible } from "@/lib/bible/loader";
 import { search as searchBible } from "@/lib/bible/search";
 import type {
@@ -45,8 +50,41 @@ import {
 } from "./remote-crypto";
 
 const CHANNEL_PREFIX = "vp_remote_";
+const HOST_SESSION_KEY = "vp_remote_host_session";
 
 let latestEmittedContent: ProjectionContent | null = null;
+let isBroadcastingThumbs = false;
+
+function persistHostSession(session: RemoteSession | null, tokens: Set<string>) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!session) {
+      sessionStorage.removeItem(HOST_SESSION_KEY);
+      return;
+    }
+    sessionStorage.setItem(
+      HOST_SESSION_KEY,
+      JSON.stringify({ session, tokens: Array.from(tokens) }),
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readPersistedHostSession(): { session: RemoteSession; tokens: string[] } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(HOST_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.session?.sessionId && parsed?.session?.salt && parsed?.session?.passwordPlain) {
+      return parsed;
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
 
 export function mapLaptopToRemoteTab(t: WorkspaceTab): ActiveRemoteTab {
   switch (t) {
@@ -81,78 +119,98 @@ export function mapRemoteToLaptopTab(t: ActiveRemoteTab): WorkspaceTab {
 // In-memory cache for base64 thumbnail URLs
 const thumbDataCache = new Map<string, string>();
 
-async function getThumbnailBase64(blobId?: string | null): Promise<string | undefined> {
-  if (!blobId) return undefined;
-  if (thumbDataCache.has(blobId)) return thumbDataCache.get(blobId);
+async function blobToCompactJpeg(blob: Blob): Promise<string | undefined> {
+  if (typeof window === "undefined") return undefined;
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxW = 360;
+        const maxH = 203;
+        const w = img.naturalWidth || img.width || maxW;
+        const h = img.naturalHeight || img.height || maxH;
+        const scale = Math.min(maxW / w, maxH / h, 1);
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          resolve(undefined);
+          return;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      } catch {
+        URL.revokeObjectURL(url);
+        resolve(undefined);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(undefined);
+    };
+    img.src = url;
+  });
+}
+
+async function getThumbnailBase64(
+  blobId?: string | null,
+  mediaType?: "image" | "video",
+  fallbackBlobId?: string | null,
+): Promise<string | undefined> {
+  const key = blobId || fallbackBlobId;
+  if (!key) return undefined;
+  if (thumbDataCache.has(key)) return thumbDataCache.get(key);
 
   try {
-    const rec = await db().blobs.get(blobId);
+    const rec = await db().blobs.get(key);
     if (!rec?.blob) return undefined;
 
-    // If already a small thumb blob (<= 25KB), read it directly
+    // Small existing thumbnail blob (<= 22KB image)
     if (
-      rec.blob.size <= 25 * 1024 &&
-      (rec.kind === "thumb" || rec.blob.type === "image/webp" || rec.blob.type === "image/jpeg")
+      rec.blob.size <= 22 * 1024 &&
+      (rec.blob.type.startsWith("image/") || rec.kind === "thumb")
     ) {
-      return new Promise((resolve) => {
+      const direct = await new Promise<string | undefined>((resolve) => {
         const reader = new FileReader();
-        reader.onloadend = () => {
-          const res = reader.result as string;
-          if (res) thumbDataCache.set(blobId, res);
-          resolve(res);
-        };
+        reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : undefined);
         reader.onerror = () => resolve(undefined);
         reader.readAsDataURL(rec.blob);
       });
+      if (direct && direct.startsWith("data:image/")) {
+        thumbDataCache.set(key, direct);
+        return direct;
+      }
     }
 
-    // For any image (original or larger thumb), resize via an offscreen canvas to compact 240x135 JPEG
-    if (
-      typeof window !== "undefined" &&
-      (rec.blob.type.startsWith("image/") || rec.kind === "thumb" || rec.kind === "original")
-    ) {
-      return new Promise((resolve) => {
-        const url = URL.createObjectURL(rec.blob);
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const maxW = 640;
-            const maxH = 360;
-            const w = img.naturalWidth || img.width || 640;
-            const h = img.naturalHeight || img.height || 360;
-            const scale = Math.min(maxW / w, maxH / h, 1);
-            const cw = Math.max(1, Math.round(w * scale));
-            const ch = Math.max(1, Math.round(h * scale));
-
-            const canvas = document.createElement("canvas");
-            canvas.width = cw;
-            canvas.height = ch;
-            const ctx = canvas.getContext("2d");
-            if (!ctx) {
-              URL.revokeObjectURL(url);
-              resolve(undefined);
-              return;
-            }
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = "high";
-            ctx.drawImage(img, 0, 0, cw, ch);
-            URL.revokeObjectURL(url);
-            const dataUrl = canvas.toDataURL("image/jpeg", 0.80);
-            thumbDataCache.set(blobId, dataUrl);
-            resolve(dataUrl);
-          } catch {
-            URL.revokeObjectURL(url);
-            resolve(undefined);
-          }
-        };
-        img.onerror = () => {
-          URL.revokeObjectURL(url);
-          resolve(undefined);
-        };
-        img.src = url;
-      });
+    // Video without thumbBlobId -> extract frame first
+    if (rec.blob.type.startsWith("video/") || (mediaType === "video" && rec.kind === "original")) {
+      try {
+        const vidThumb = await generateVideoThumb(rec.blob);
+        const dataUrl = await blobToCompactJpeg(vidThumb.blob);
+        if (dataUrl) {
+          thumbDataCache.set(key, dataUrl);
+          return dataUrl;
+        }
+      } catch {
+        return undefined;
+      }
     }
 
+    // Image or larger thumb -> compact 360x203 JPEG (~8-18KB)
+    const dataUrl = await blobToCompactJpeg(rec.blob);
+    if (dataUrl) {
+      thumbDataCache.set(key, dataUrl);
+      return dataUrl;
+    }
     return undefined;
   } catch {
     return undefined;
@@ -161,41 +219,22 @@ async function getThumbnailBase64(blobId?: string | null): Promise<string | unde
 
 export async function broadcastMediaThumbnails(): Promise<void> {
   const { session, channel } = useHostRemote.getState();
-  if (!session || !channel) return;
+  if (!session || !channel || isBroadcastingThumbs) return;
+  isBroadcastingThumbs = true;
 
   try {
     const records = await db().media.orderBy("createdAt").reverse().limit(60).toArray();
-    const batchSize = 3;
+    const MAX_BATCH_BYTES = 45_000;
+    const MAX_BATCH_ITEMS = 3;
     let currentBatch: Record<string, string> = {};
+    let currentBytes = 0;
     let count = 0;
 
-    for (const m of records) {
-      const blobId = m.thumbBlobId ?? m.blobId;
-      if (!blobId) continue;
-      const dataUrl = await getThumbnailBase64(blobId);
-      if (dataUrl) {
-        currentBatch[m.id] = dataUrl;
-        count++;
-
-        if (count >= batchSize) {
-          await channel.send({
-            type: "broadcast",
-            event: "msg",
-            payload: {
-              type: "STATE_DELTA",
-              origin: "host",
-              delta: { mediaThumbnails: currentBatch },
-            },
-          });
-          currentBatch = {};
-          count = 0;
-          await new Promise((r) => setTimeout(r, 70));
-        }
-      }
-    }
-
-    if (Object.keys(currentBatch).length > 0) {
-      await channel.send({
+    const flushBatch = async () => {
+      if (count === 0) return;
+      const ch = useHostRemote.getState().channel;
+      if (!ch) return;
+      await ch.send({
         type: "broadcast",
         event: "msg",
         payload: {
@@ -204,9 +243,32 @@ export async function broadcastMediaThumbnails(): Promise<void> {
           delta: { mediaThumbnails: currentBatch },
         },
       });
+      currentBatch = {};
+      currentBytes = 0;
+      count = 0;
+      await new Promise((r) => setTimeout(r, 90));
+    };
+
+    for (const m of records) {
+      if (!useHostRemote.getState().channel) break;
+      const primaryBlobId = m.thumbBlobId ?? m.blobId;
+      if (!primaryBlobId) continue;
+      const dataUrl = await getThumbnailBase64(primaryBlobId, m.type, m.blobId);
+      if (!dataUrl) continue;
+
+      if (count > 0 && (currentBytes + dataUrl.length > MAX_BATCH_BYTES || count >= MAX_BATCH_ITEMS)) {
+        await flushBatch();
+      }
+      currentBatch[m.id] = dataUrl;
+      currentBytes += dataUrl.length;
+      count++;
     }
+
+    await flushBatch();
   } catch (err) {
     logger.warn("Failed to broadcast media thumbnails", err);
+  } finally {
+    isBroadcastingThumbs = false;
   }
 }
 
@@ -221,6 +283,7 @@ interface HostRemoteState {
   // Actions
   setDialogOpen: (open: boolean) => void;
   startSession: (customPassword?: string) => Promise<RemoteSession>;
+  restoreHostSession: () => Promise<void>;
   updatePassword: (newPassword: string) => Promise<void>;
   endSession: () => Promise<void>;
   broadcastSyncState: () => Promise<void>;
@@ -271,477 +334,29 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
       }
     }
 
-    const channelName = `${CHANNEL_PREFIX}${sessionId}`;
-    const channel = supabase.channel(channelName, {
-      config: { broadcast: { self: false } },
-    });
-
-    channel.on("broadcast", { event: "msg" }, async (payload) => {
-      const msg = payload.payload as RemoteBroadcastMessage;
-      if (!msg) return;
-
-      const currentSession = get().session;
-      if (!currentSession || currentSession.sessionId !== sessionId) return;
-
-      switch (msg.type) {
-        case "AUTH_REQUEST": {
-          const { clientNonce, authProof, device } = msg;
-          const isValid = await verifyAuthProof(
-            currentSession.passwordPlain,
-            currentSession.salt,
-            currentSession.sessionId,
-            clientNonce,
-            authProof,
-          );
-
-          if (isValid) {
-            const token = await computeSessionToken(
-              currentSession.sessionId,
-              clientNonce,
-              currentSession.passwordPlain,
-            );
-            get().tokens.add(token);
-
-            const existingDev = currentSession.connectedDevices.find((d) => d.id === device.id);
-            const newDevice: RemoteDevice = {
-              id: device.id,
-              name: device.name || existingDev?.name || "Mobile Remote",
-              userAgent: device.userAgent || existingDev?.userAgent || "Unknown",
-              connectedAt: existingDev?.connectedAt || Date.now(),
-              lastSeenAt: Date.now(),
-              enabled: existingDev?.enabled ?? true,
-              remoteMode: existingDev?.remoteMode ?? "full",
-            };
-
-            const updatedDevices = [
-              ...currentSession.connectedDevices.filter((d) => d.id !== device.id),
-              newDevice,
-            ];
-
-            set({
-              session: {
-                ...currentSession,
-                status: "connected",
-                connectedDevices: updatedDevices,
-              },
-            });
-
-            toast.success(`Remote Connected: ${newDevice.name}`);
-
-            try {
-              // Prepare complete lightweight snapshot (< 5KB payload)
-              const syncState = await buildSyncState();
-
-              // Send full initial state sync to mobile immediately
-              const sendRes = await channel.send({
-                type: "broadcast",
-                event: "msg",
-                payload: {
-                  type: "AUTH_RESPONSE",
-                  clientNonce,
-                  success: true,
-                  sessionToken: token,
-                  syncState,
-                },
-              });
-              logger.info(`AUTH_RESPONSE broadcast status: ${sendRes}`);
-
-              // Progressive media thumbnails delivery in background without blocking auth
-              setTimeout(() => {
-                void broadcastMediaThumbnails();
-              }, 250);
-            } catch (sendErr) {
-              logger.error("Failed to send AUTH_RESPONSE", sendErr);
-            }
-          } else {
-            logger.warn("Remote auth failed: incorrect password proof");
-            try {
-              await channel.send({
-                type: "broadcast",
-                event: "msg",
-                payload: {
-                  type: "AUTH_RESPONSE",
-                  clientNonce,
-                  success: false,
-                  error: "Incorrect password. Access denied.",
-                },
-              });
-            } catch (sendErr) {
-              logger.error("Failed to send negative AUTH_RESPONSE", sendErr);
-            }
-          }
-          break;
-        }
-
-        case "COMMAND": {
-          const { sessionToken, command, clientId } = msg;
-          if (!get().tokens.has(sessionToken)) {
-            logger.warn("Remote command rejected: invalid session token", clientId);
-            return;
-          }
-
-          // Update heartbeat
-          const curSess = get().session;
-          const currentDev = curSess?.connectedDevices.find((d) => d.id === clientId);
-          if (curSess) {
-            const updated = curSess.connectedDevices.map((d) =>
-              d.id === clientId ? { ...d, lastSeenAt: Date.now() } : d,
-            );
-            set({ session: { ...curSess, connectedDevices: updated } });
-          }
-
-          // Server-side authorization check: if device was disabled by laptop host, reject projection & commands
-          if (currentDev && currentDev.enabled === false) {
-            logger.warn(`Remote command rejected: device ${currentDev.name} (${clientId}) is disabled by host`);
-            void channel.send({
-              type: "broadcast",
-              event: "msg",
-              payload: {
-                type: "DEVICE_PERMISSION_STATUS",
-                deviceId: clientId,
-                clientId,
-                enabled: false,
-              },
-            });
-            return;
-          }
-
-          try {
-            switch (command.action) {
-              case "SYNC_TAB": {
-                // If device is authenticated and not explicitly disabled, sync to laptop and other remotes
-                if (!currentDev || (currentDev.enabled !== false && currentDev.remoteMode !== "projection_only")) {
-                  const laptopTab = mapRemoteToLaptopTab(command.tab);
-                  isApplyingRemoteSync = true;
-                  try {
-                    useWorkspace.getState().setActiveTab(laptopTab);
-                  } finally {
-                    isApplyingRemoteSync = false;
-                  }
-                  // Bi-directionally broadcast to all other remotes that activeTab has changed
-                  void channel.send({
-                    type: "broadcast",
-                    event: "msg",
-                    payload: {
-                      type: "STATE_DELTA",
-                      origin: "host",
-                      originClientId: clientId,
-                      delta: { activeTab: command.tab },
-                    },
-                  });
-                }
-                break;
-              }
-
-              case "SET_DEVICE_REMOTE_MODE": {
-                if (curSess) {
-                  const updated = curSess.connectedDevices.map((d) =>
-                    d.id === clientId ? { ...d, remoteMode: command.mode } : d,
-                  );
-                  set({ session: { ...curSess, connectedDevices: updated } });
-                }
-                break;
-              }
-
-              case "SYNC_SEARCH": {
-                // Independent search: do not change laptop search query
-                break;
-              }
-
-              case "SYNC_SELECT_SONG": {
-                if (!currentDev || (currentDev.enabled !== false && currentDev.remoteMode !== "projection_only")) {
-                  isApplyingRemoteSync = true;
-                  try {
-                    useWorkspace.getState().setActiveTab("songs");
-                    useWorkspace.getState().setSelectedSongId(command.songId);
-                    useSongsStore.getState().selectSong(command.songId);
-                  } finally {
-                    isApplyingRemoteSync = false;
-                  }
-                  void channel.send({
-                    type: "broadcast",
-                    event: "msg",
-                    payload: {
-                      type: "STATE_DELTA",
-                      origin: "host",
-                      originClientId: clientId,
-                      delta: { selectedSongId: command.songId, activeTab: "song" },
-                    },
-                  });
-                }
-                break;
-              }
-
-              case "SYNC_SELECT_TEXT": {
-                // Independent browsing
-                break;
-              }
-
-              case "REQUEST_MEDIA_THUMBS": {
-                void broadcastMediaThumbnails();
-                break;
-              }
-
-              case "SEARCH_SONGS": {
-                const q = command.query.trim();
-                const reqId = command.requestId;
-                let songs = getSongs();
-                if (!songs || songs.length === 0) {
-                  songs = await loadSongs();
-                }
-                let hits: Array<{ id: number; title: string; slides: string[]; scale: string }> = [];
-                if (songs && songs.length > 0 && q) {
-                  const rawHits = searchSongs(q, songs, 25);
-                  hits = rawHits.map((h) => ({
-                    id: h.song.id,
-                    title: h.song.title,
-                    slides: h.song.slides,
-                    scale: h.song.scale,
-                  }));
-                }
-                void channel.send({
-                  type: "broadcast",
-                  event: "msg",
-                  payload: {
-                    type: "SONG_SEARCH_RESULTS",
-                    requestId: reqId,
-                    hits,
-                  },
-                });
-                break;
-              }
-
-              case "SEARCH_VERSES": {
-                const q = command.query.trim();
-                const reqId = command.requestId;
-                const lang = command.lang || "ta";
-                let bibleData = getBible(lang);
-                if (!bibleData) {
-                  bibleData = await loadBible(lang);
-                }
-                let hits: Array<{ book: number; chapter: number; verse: number; text: string; bookName: string }> = [];
-                if (bibleData && q) {
-                  const rawHits = searchBible(q, bibleData, lang, 25);
-                  hits = rawHits.map((h) => ({
-                    book: h.book,
-                    chapter: h.chapter,
-                    verse: h.verse,
-                    text: h.text,
-                    bookName: h.bookNameLocal || h.bookName,
-                  }));
-                }
-                void channel.send({
-                  type: "broadcast",
-                  event: "msg",
-                  payload: {
-                    type: "VERSE_SEARCH_RESULTS",
-                    requestId: reqId,
-                    hits,
-                  },
-                });
-                break;
-              }
-
-              case "GET_CHAPTER_VERSES": {
-                const reqId = command.requestId;
-                const lang = command.lang || "ta";
-                let bibleData = getBible(lang);
-                if (!bibleData) {
-                  bibleData = await loadBible(lang);
-                }
-                const verses: string[] = [];
-                if (bibleData && bibleData[command.book]?.[command.chapter - 1]) {
-                  verses.push(...(bibleData[command.book][command.chapter - 1] || []));
-                }
-                void channel.send({
-                  type: "broadcast",
-                  event: "msg",
-                  payload: {
-                    type: "CHAPTER_VERSES_RESPONSE",
-                    requestId: reqId,
-                    book: command.book,
-                    chapter: command.chapter,
-                    verses,
-                  },
-                });
-                break;
-              }
-
-              case "PROJECT_VERSE": {
-                let content: ProjectionContent | null = null;
-                let verseBook: number | undefined;
-                let verseChapter: number | undefined;
-                let verseLang: "ta" | "en" = "ta";
-
-                if (command.directInput) {
-                  content = projectVerse(command.directInput);
-                  verseBook = command.directInput.book;
-                  verseChapter = command.directInput.chapter;
-                  verseLang = command.directInput.translation === "English" ? "en" : "ta";
-                } else if (command.verseData) {
-                  projectVerseAt(command.verseData);
-                  content = latestEmittedContent;
-                  verseBook = command.verseData.book;
-                  verseChapter = command.verseData.chapter;
-                }
-                triggerHostLiveBroadcast();
-
-                if (content) {
-                  // Fast delta: currentLive update + chapter verses in one payload
-                  let verseDataPayload: RemoteHostSyncState["selectedVerseData"] = null;
-                  if (verseBook !== undefined && verseChapter !== undefined) {
-                    let bibleData = getBible(verseLang);
-                    if (!bibleData) bibleData = await loadBible(verseLang);
-                    const chapterVerses = bibleData?.[verseBook]?.[verseChapter - 1];
-                    if (chapterVerses && chapterVerses.length > 0) {
-                      verseDataPayload = {
-                        book: verseBook,
-                        chapter: verseChapter,
-                        lang: verseLang,
-                        verses: chapterVerses,
-                      };
-                    }
-                  }
-
-                  void get().broadcastDelta({
-                    currentLive: {
-                      id: content.id,
-                      title: content.title,
-                      type: "bible_verse",
-                      details: (content.body as any)?.text?.slice(0, 300),
-                      metadata: content.metadata as any,
-                    },
-                    selectedVerseData: verseDataPayload,
-                    blackScreen: false,
-                  });
-                  suppressNextDebouncedSync();
-                }
-                break;
-              }
-
-              case "PROJECT_SONG_SLIDE": {
-                const content = projectSongSlide(command.input);
-                triggerHostLiveBroadcast();
-                void get().broadcastDelta({
-                  currentLive: {
-                    id: content.id,
-                    title: content.title,
-                    type: "song_slide",
-                    details: (content.body as any)?.lines?.slice(0, 4)?.join("\n"),
-                    metadata: content.metadata as any,
-                  },
-                  blackScreen: false,
-                });
-                suppressNextDebouncedSync();
-                break;
-              }
-
-              case "PROJECT_MEDIA": {
-                const content = await projectMediaById(command.mediaId);
-                triggerHostLiveBroadcast();
-                if (content) {
-                  void get().broadcastDelta({
-                    currentLive: {
-                      id: content.id,
-                      title: content.title,
-                      type: content.type,
-                      metadata: content.metadata as any,
-                    },
-                    blackScreen: false,
-                  });
-                  suppressNextDebouncedSync();
-                }
-                break;
-              }
-
-              case "PROJECT_TEXT": {
-                const content = projectTextSlide(command.input);
-                triggerHostLiveBroadcast();
-                void get().broadcastDelta({
-                  currentLive: {
-                    id: content.id,
-                    title: content.title,
-                    type: "live_text",
-                    details: (content.body as any)?.text?.slice(0, 300),
-                    metadata: content.metadata as any,
-                  },
-                  blackScreen: false,
-                });
-                suppressNextDebouncedSync();
-                break;
-              }
-
-              case "TRANSPORT": {
-                if (command.subAction === "BLACK") {
-                  projectionEngine.setBlack(Boolean(command.value));
-                  void get().broadcastDelta({ blackScreen: Boolean(command.value) });
-                } else if (command.subAction === "CLEAR") {
-                  projectionEngine.clear();
-                } else if (command.subAction === "PLAY") {
-                  projectionEngine.play();
-                } else if (command.subAction === "PAUSE") {
-                  projectionEngine.pause();
-                } else if (command.subAction === "NEXT") {
-                  projectionEngine.next();
-                } else if (command.subAction === "PREV") {
-                  projectionEngine.prev();
-                }
-                break;
-              }
-
-              case "REPROJECT_HISTORY": {
-                const item = command.item;
-                if (item.metadata?.verseData) {
-                  projectVerseAt(item.metadata.verseData);
-                } else if (item.metadata?.slideInput) {
-                  projectSongSlide(item.metadata.slideInput);
-                } else if (item.metadata?.mediaId) {
-                  await projectMediaById(item.metadata.mediaId);
-                } else if (item.metadata?.textInput) {
-                  projectTextSlide(item.metadata.textInput);
-                }
-                break;
-              }
-            }
-
-            // Sync full state only for non-projection actions; projection actions already broadcast instant deltas
-            const isFastAction =
-              command.action.startsWith("PROJECT_") ||
-              command.action === "SYNC_TAB" ||
-              command.action === "SYNC_SELECT_SONG";
-            if (!isFastAction) {
-              void get().broadcastSyncState();
-            }
-          } catch (err) {
-            logger.error("Failed to execute remote command", err);
-          }
-          break;
-        }
-
-        case "HEARTBEAT": {
-          const curSess = get().session;
-          if (curSess) {
-            const updated = curSess.connectedDevices.map((d) =>
-              d.id === msg.clientId ? { ...d, lastSeenAt: Date.now() } : d,
-            );
-            set({ session: { ...curSess, connectedDevices: updated } });
-          }
-          break;
-        }
-      }
-    });
-
-    channel.subscribe((status) => {
-      logger.info(`Host remote channel [${channelName}] status: ${status}`);
-    });
+    const channel = createHostChannel(newSession, get, set);
 
     // Pre-warm songs and bible datasets in background for instant search on mobile
     loadSongs().catch(() => {});
     loadBible("ta").catch(() => {});
     loadBible("en").catch(() => {});
 
-    set({ session: newSession, channel, tokens: new Set() });
+    const emptyTokens = new Set<string>();
+    persistHostSession(newSession, emptyTokens);
+    set({ session: newSession, channel, tokens: emptyTokens });
     return newSession;
+  },
+
+  restoreHostSession: async () => {
+    if (get().session && get().channel) return;
+    const saved = readPersistedHostSession();
+    if (!saved) return;
+    const tokens = new Set<string>(saved.tokens || []);
+    const channel = createHostChannel(saved.session, get, set);
+    loadSongs().catch(() => {});
+    loadBible("ta").catch(() => {});
+    loadBible("en").catch(() => {});
+    set({ session: saved.session, channel, tokens });
   },
 
   updatePassword: async (newPassword: string) => {
@@ -750,14 +365,17 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
     const clean = newPassword.trim();
     const sessionId = s.sessionId.trim().toLowerCase();
     const passwordHash = await sha256(`${clean}::${s.salt}::${sessionId}`);
+    const updatedSession = {
+      ...s,
+      sessionId,
+      passwordPlain: clean,
+      passwordHash,
+    };
+    const emptyTokens = new Set<string>();
+    persistHostSession(updatedSession, emptyTokens);
     set({
-      session: {
-        ...s,
-        sessionId,
-        passwordPlain: clean,
-        passwordHash,
-      },
-      tokens: new Set(),
+      session: updatedSession,
+      tokens: emptyTokens,
     });
     toast.info("Remote password updated. Connected remotes must reconnect.");
   },
@@ -776,6 +394,7 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
         logger.warn("Error terminating remote channel", e);
       }
     }
+    persistHostSession(null, new Set());
     set({ session: null, channel: null, tokens: new Set() });
     toast.info("Remote control session ended.");
   },
@@ -902,11 +521,19 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
   // Currently live projection with exact metadata for card match
   let currentLive: RemoteHostSyncState["currentLive"] = null;
   if (cur) {
+    const totalSlides =
+      cur.type === "song_slide"
+        ? (cur.metadata as any)?.totalSlides ??
+          getSongs()?.find((s) => s.id === (cur.metadata as any)?.songId)?.slides.length
+        : undefined;
     currentLive = {
       id: cur.id,
       title: cur.title,
       type: cur.type,
-      metadata: cur.metadata as Record<string, any>,
+      metadata:
+        totalSlides !== undefined
+          ? { ...(cur.metadata as Record<string, any>), totalSlides }
+          : (cur.metadata as Record<string, any>),
       details:
         cur.type === "bible_verse"
           ? String((cur.body as any)?.text || "").slice(0, 300)
@@ -933,7 +560,7 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
     };
   }
 
-  // Recent history (max 25 items)
+  // Recent history (max 25 items) with re-projection metadata
   const recentHistory: RemoteRecentItem[] = projectionHistory
     .list()
     .slice(0, 25)
@@ -942,7 +569,11 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
       title: h.title,
       type: h.type,
       projectedAt: h.projectedAt,
+      metadata: h.metadata,
     }));
+
+  // Recent Bible verses (max 20)
+  const recentVerses = useBibleRecent.getState().items.slice(0, 20);
 
   // Load media items from Dexie (lightweight metadata for fast sync)
   let mediaList: RemoteHostSyncState["mediaList"] = [];
@@ -956,11 +587,15 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
       durationMs: m.durationMs,
     }));
 
-    // Include pre-cached thumbnails in initial sync for immediate render
-    for (const m of records.slice(0, 10)) {
+    // Include pre-cached thumbnails in initial sync up to 35KB for immediate render
+    let thumbBytes = 0;
+    for (const m of records.slice(0, 12)) {
       const blobId = m.thumbBlobId ?? m.blobId;
       if (blobId && thumbDataCache.has(blobId)) {
-        mediaThumbnails[m.id] = thumbDataCache.get(blobId)!;
+        const dataUrl = thumbDataCache.get(blobId)!;
+        if (thumbBytes + dataUrl.length > 35_000) break;
+        mediaThumbnails[m.id] = dataUrl;
+        thumbBytes += dataUrl.length;
       }
     }
   } catch (err) {
@@ -1019,10 +654,756 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
     currentLive,
     blackScreen: Boolean(projState?.black),
     recentHistory,
+    recentVerses,
     mediaList,
     mediaThumbnails,
     textList,
   };
+}
+
+function firstLineOfSong(s: Song): string {
+  for (const slide of s.slides) {
+    for (const line of slide.split("\n")) {
+      const t = line.trim();
+      if (t) return t;
+    }
+  }
+  return s.title;
+}
+
+function createHostChannel(
+  session: RemoteSession,
+  get: () => HostRemoteState,
+  set: (
+    partial: Partial<HostRemoteState> | ((state: HostRemoteState) => Partial<HostRemoteState>),
+  ) => void,
+): RealtimeChannel {
+  const sessionId = session.sessionId;
+  const channelName = `${CHANNEL_PREFIX}${sessionId}`;
+  const channel = supabase.channel(channelName, {
+    config: { broadcast: { self: false } },
+  });
+
+  const recordVerseRecent = (book: number, chapter: number, verse: number, fallbackText = "") => {
+    const meta = BIBLE_BOOKS[book];
+    if (!meta) return;
+    const text =
+      getBible("ta")?.[book]?.[chapter - 1]?.[verse - 1] ??
+      getBible("en")?.[book]?.[chapter - 1]?.[verse - 1] ??
+      fallbackText;
+    useBibleRecent.getState().push({
+      book,
+      chapter,
+      verse,
+      ref: `${meta.name} ${chapter}:${verse}`,
+      text,
+    });
+  };
+
+  channel.on("broadcast", { event: "msg" }, async (payload) => {
+    const msg = payload.payload as RemoteBroadcastMessage;
+    if (!msg) return;
+
+    const currentSession = get().session;
+    if (!currentSession || currentSession.sessionId !== sessionId) return;
+
+    switch (msg.type) {
+      case "AUTH_REQUEST": {
+        const { clientNonce, authProof, device } = msg;
+        const isValid = await verifyAuthProof(
+          currentSession.passwordPlain,
+          currentSession.salt,
+          currentSession.sessionId,
+          clientNonce,
+          authProof,
+        );
+
+        if (isValid) {
+          const token = await computeSessionToken(
+            currentSession.sessionId,
+            clientNonce,
+            currentSession.passwordPlain,
+          );
+          get().tokens.add(token);
+
+          const existingDev = currentSession.connectedDevices.find((d) => d.id === device.id);
+          const newDevice: RemoteDevice = {
+            id: device.id,
+            name: device.name || existingDev?.name || "Mobile Remote",
+            userAgent: device.userAgent || existingDev?.userAgent || "Unknown",
+            connectedAt: existingDev?.connectedAt || Date.now(),
+            lastSeenAt: Date.now(),
+            enabled: existingDev?.enabled ?? true,
+            remoteMode: existingDev?.remoteMode ?? "full",
+          };
+
+          const updatedDevices = [
+            ...currentSession.connectedDevices.filter((d) => d.id !== device.id),
+            newDevice,
+          ];
+
+          const nextSession: RemoteSession = {
+            ...currentSession,
+            status: "connected",
+            connectedDevices: updatedDevices,
+          };
+          persistHostSession(nextSession, get().tokens);
+          set({ session: nextSession });
+
+          toast.success(`Remote Connected: ${newDevice.name}`);
+
+          try {
+            const syncState = await buildSyncState();
+            const sendRes = await channel.send({
+              type: "broadcast",
+              event: "msg",
+              payload: {
+                type: "AUTH_RESPONSE",
+                clientNonce,
+                success: true,
+                sessionToken: token,
+                syncState,
+              },
+            });
+            logger.info(`AUTH_RESPONSE broadcast status: ${sendRes}`);
+
+            setTimeout(() => {
+              void broadcastMediaThumbnails();
+            }, 250);
+          } catch (sendErr) {
+            logger.error("Failed to send AUTH_RESPONSE", sendErr);
+          }
+        } else {
+          logger.warn("Remote auth failed: incorrect password proof");
+          try {
+            await channel.send({
+              type: "broadcast",
+              event: "msg",
+              payload: {
+                type: "AUTH_RESPONSE",
+                clientNonce,
+                success: false,
+                error: "Incorrect password. Access denied.",
+              },
+            });
+          } catch (sendErr) {
+            logger.error("Failed to send negative AUTH_RESPONSE", sendErr);
+          }
+        }
+        break;
+      }
+
+      case "AUTH_RESUME": {
+        const { clientNonce, sessionToken, device } = msg;
+        if (!get().tokens.has(sessionToken)) {
+          try {
+            await channel.send({
+              type: "broadcast",
+              event: "msg",
+              payload: {
+                type: "AUTH_RESPONSE",
+                clientNonce,
+                success: false,
+                error: "Session expired. Please re-enter password.",
+              },
+            });
+          } catch (err) {
+            logger.warn("Failed to send negative AUTH_RESUME response", err);
+          }
+          return;
+        }
+
+        const existingDev = currentSession.connectedDevices.find((d) => d.id === device.id);
+        const resumedDev: RemoteDevice = {
+          id: device.id,
+          name: device.name || existingDev?.name || "Mobile Remote",
+          userAgent: device.userAgent || existingDev?.userAgent || "Unknown",
+          connectedAt: existingDev?.connectedAt || Date.now(),
+          lastSeenAt: Date.now(),
+          enabled: existingDev?.enabled ?? true,
+          remoteMode: existingDev?.remoteMode ?? "full",
+        };
+        const updatedDevices = [
+          ...currentSession.connectedDevices.filter((d) => d.id !== device.id),
+          resumedDev,
+        ];
+        const nextSession: RemoteSession = {
+          ...currentSession,
+          status: "connected",
+          connectedDevices: updatedDevices,
+        };
+        persistHostSession(nextSession, get().tokens);
+        set({ session: nextSession });
+
+        try {
+          const syncState = await buildSyncState();
+          await channel.send({
+            type: "broadcast",
+            event: "msg",
+            payload: {
+              type: "AUTH_RESPONSE",
+              clientNonce,
+              success: true,
+              sessionToken,
+              syncState,
+            },
+          });
+          setTimeout(() => {
+            void broadcastMediaThumbnails();
+          }, 250);
+        } catch (err) {
+          logger.error("Failed to send AUTH_RESUME response", err);
+        }
+        break;
+      }
+
+      case "COMMAND": {
+        const { sessionToken, command, clientId } = msg;
+        if (!get().tokens.has(sessionToken)) {
+          logger.warn("Remote command rejected: invalid session token", clientId);
+          return;
+        }
+
+        const curSess = get().session;
+        const currentDev = curSess?.connectedDevices.find((d) => d.id === clientId);
+        if (curSess) {
+          const updated = curSess.connectedDevices.map((d) =>
+            d.id === clientId ? { ...d, lastSeenAt: Date.now() } : d,
+          );
+          set({ session: { ...curSess, connectedDevices: updated } });
+        }
+
+        if (currentDev && currentDev.enabled === false) {
+          logger.warn(`Remote command rejected: device ${currentDev.name} (${clientId}) is disabled by host`);
+          void channel.send({
+            type: "broadcast",
+            event: "msg",
+            payload: {
+              type: "DEVICE_PERMISSION_STATUS",
+              deviceId: clientId,
+              clientId,
+              enabled: false,
+            },
+          });
+          return;
+        }
+
+        try {
+          switch (command.action) {
+            case "SYNC_TAB": {
+              if (!currentDev || (currentDev.enabled !== false && currentDev.remoteMode !== "projection_only")) {
+                const laptopTab = mapRemoteToLaptopTab(command.tab);
+                isApplyingRemoteSync = true;
+                try {
+                  useWorkspace.getState().setActiveTab(laptopTab);
+                } finally {
+                  isApplyingRemoteSync = false;
+                }
+                void channel.send({
+                  type: "broadcast",
+                  event: "msg",
+                  payload: {
+                    type: "STATE_DELTA",
+                    origin: "host",
+                    originClientId: clientId,
+                    delta: { activeTab: command.tab },
+                  },
+                });
+              }
+              break;
+            }
+
+            case "SET_DEVICE_REMOTE_MODE": {
+              if (curSess) {
+                const updated = curSess.connectedDevices.map((d) =>
+                  d.id === clientId ? { ...d, remoteMode: command.mode } : d,
+                );
+                const nextSession = { ...curSess, connectedDevices: updated };
+                persistHostSession(nextSession, get().tokens);
+                set({ session: nextSession });
+              }
+              break;
+            }
+
+            case "SYNC_SEARCH": {
+              break;
+            }
+
+            case "SYNC_SELECT_SONG": {
+              // Always record opened song in recents so last-opened appears at the top
+              if (command.songId != null) {
+                const songs = getSongs() || (await loadSongs().catch(() => []));
+                const opened = songs?.find((s) => s.id === command.songId);
+                if (opened) {
+                  useSongsStore.getState().touchUserSong(opened.id);
+                  const firstSlide = opened.slides[0] ?? opened.content;
+                  useSongsRecent.getState().touch({
+                    songId: opened.id,
+                    slideIndex: 0,
+                    title: opened.title,
+                    preview: truncateGraphemes(firstSlide, 80),
+                  });
+                }
+              }
+
+              const shouldSyncLaptop =
+                command.syncLaptop !== false &&
+                (!currentDev || (currentDev.enabled !== false && currentDev.remoteMode !== "projection_only"));
+              if (shouldSyncLaptop) {
+                isApplyingRemoteSync = true;
+                try {
+                  useWorkspace.getState().setActiveTab("songs");
+                  useWorkspace.getState().setSelectedSongId(command.songId);
+                  useSongsStore.getState().selectSong(command.songId);
+                } finally {
+                  isApplyingRemoteSync = false;
+                }
+                void channel.send({
+                  type: "broadcast",
+                  event: "msg",
+                  payload: {
+                    type: "STATE_DELTA",
+                    origin: "host",
+                    originClientId: clientId,
+                    delta: { selectedSongId: command.songId, activeTab: "song" },
+                  },
+                });
+              }
+              break;
+            }
+
+            case "SYNC_SELECT_TEXT": {
+              break;
+            }
+
+            case "REQUEST_MEDIA_THUMBS": {
+              void broadcastMediaThumbnails();
+              break;
+            }
+
+            case "SEARCH_SONGS": {
+              const q = command.query.trim();
+              const filter = command.filter || "all";
+              const reqId = command.requestId;
+              let songs = getSongs();
+              if (!songs || songs.length === 0) {
+                songs = await loadSongs();
+              }
+
+              const userSongs = useSongsStore.getState().userSongs;
+              const favorites = useSongsStore.getState().favorites;
+              const recent = useSongsRecent.getState().items;
+              const userIds = new Set(userSongs.map((u) => u.id));
+              const favIds = new Set(favorites.map((f) => f.id));
+              const recentIds = new Set(recent.map((r) => r.songId));
+
+              const matchesFilter = (s: Song) => {
+                if (filter === "favorites") return favIds.has(s.id);
+                if (filter === "mine") return userIds.has(s.id);
+                if (filter === "recent") return recentIds.has(s.id);
+                return true;
+              };
+
+              let hits: Array<{
+                id: number;
+                title: string;
+                slides: string[];
+                scale: string;
+                firstLine?: string;
+                matchedLine?: string;
+                isMine?: boolean;
+                isFavorite?: boolean;
+              }> = [];
+
+              if (songs && songs.length > 0) {
+                if (!q) {
+                  // Match laptop SongsPanel order: recent (last opened/projected) first, then Mine, then library
+                  const out: Song[] = [];
+                  const seen = new Set<number>();
+                  const push = (s?: Song) => {
+                    if (!s || seen.has(s.id) || !matchesFilter(s)) return;
+                    seen.add(s.id);
+                    out.push(s);
+                  };
+
+                  if (filter === "all" || filter === "recent") {
+                    for (const r of recent) push(songs.find((x) => x.id === r.songId));
+                  }
+                  if (filter === "all" || filter === "mine") {
+                    for (const u of userSongs) push(songs.find((x) => x.id === u.id));
+                  }
+                  if (filter === "favorites") {
+                    for (const f of favorites) push(songs.find((x) => x.id === f.id));
+                  }
+                  if (filter === "all") {
+                    for (let i = 0; i < songs.length && out.length < 40; i++) push(songs[i]);
+                  }
+
+                  hits = out.slice(0, 40).map((s) => {
+                    const fl = firstLineOfSong(s);
+                    return {
+                      id: s.id,
+                      title: s.title,
+                      slides: s.slides,
+                      scale: s.scale,
+                      firstLine: fl,
+                      matchedLine: fl,
+                      isMine: userIds.has(s.id),
+                      isFavorite: favIds.has(s.id),
+                    };
+                  });
+                } else {
+                  const rawHits = searchSongs(q, songs, 80)
+                    .filter((h) => matchesFilter(h.song))
+                    .slice(0, 40);
+                  hits = rawHits.map((h) => ({
+                    id: h.song.id,
+                    title: h.song.title,
+                    slides: h.song.slides,
+                    scale: h.song.scale,
+                    firstLine: h.firstLine,
+                    matchedLine: h.matchedLine,
+                    isMine: userIds.has(h.song.id),
+                    isFavorite: favIds.has(h.song.id),
+                  }));
+                }
+              }
+
+              void channel.send({
+                type: "broadcast",
+                event: "msg",
+                payload: {
+                  type: "SONG_SEARCH_RESULTS",
+                  requestId: reqId,
+                  hits,
+                },
+              });
+              break;
+            }
+
+            case "SEARCH_VERSES": {
+              const q = command.query.trim();
+              const reqId = command.requestId;
+              const lang = command.lang || "ta";
+              let bibleData = getBible(lang);
+              if (!bibleData) {
+                bibleData = await loadBible(lang);
+              }
+              let hits: Array<{ book: number; chapter: number; verse: number; text: string; bookName: string }> = [];
+              if (bibleData && q) {
+                const rawHits = searchBible(q, bibleData, lang, 35);
+                hits = rawHits.map((h) => ({
+                  book: h.book,
+                  chapter: h.chapter,
+                  verse: h.verse,
+                  text: h.text,
+                  bookName: h.bookNameLocal || h.bookName,
+                }));
+              }
+              void channel.send({
+                type: "broadcast",
+                event: "msg",
+                payload: {
+                  type: "VERSE_SEARCH_RESULTS",
+                  requestId: reqId,
+                  hits,
+                },
+              });
+              break;
+            }
+
+            case "GET_CHAPTER_VERSES": {
+              const reqId = command.requestId;
+              const lang = command.lang || "ta";
+              let bibleData = getBible(lang);
+              if (!bibleData) {
+                bibleData = await loadBible(lang);
+              }
+              const verses: string[] = [];
+              if (bibleData && bibleData[command.book]?.[command.chapter - 1]) {
+                verses.push(...(bibleData[command.book][command.chapter - 1] || []));
+              }
+              void channel.send({
+                type: "broadcast",
+                event: "msg",
+                payload: {
+                  type: "CHAPTER_VERSES_RESPONSE",
+                  requestId: reqId,
+                  book: command.book,
+                  chapter: command.chapter,
+                  verses,
+                },
+              });
+              break;
+            }
+
+            case "PROJECT_VERSE": {
+              let content: ProjectionContent | null = null;
+              let verseBook: number | undefined;
+              let verseChapter: number | undefined;
+              let verseNumber: number | undefined;
+              let verseLang: "ta" | "en" = "ta";
+
+              if (command.verseData) {
+                verseBook = command.verseData.book;
+                verseChapter = command.verseData.chapter;
+                verseNumber = command.verseData.verse;
+                // Honor laptop bilingual/language display mode when host data is available
+                const hostMode = useBibleStore.getState().displayMode;
+                verseLang = hostMode === "en" ? "en" : command.directInput?.translation === "English" ? "en" : "ta";
+                if (!getBible("ta") && !getBible("en")) {
+                  await Promise.all([loadBible("ta").catch(() => null), loadBible("en").catch(() => null)]);
+                }
+                const projected = projectVerseAt(command.verseData);
+                if (projected) {
+                  content = latestEmittedContent || projectionEngine.getCurrent();
+                } else if (command.directInput) {
+                  content = projectVerse(command.directInput);
+                }
+              } else if (command.directInput) {
+                content = projectVerse(command.directInput);
+                verseBook = command.directInput.book;
+                verseChapter = command.directInput.chapter;
+                verseNumber = command.directInput.verse;
+                verseLang = command.directInput.translation === "English" ? "en" : "ta";
+              }
+
+              if (verseBook !== undefined && verseChapter !== undefined && verseNumber !== undefined) {
+                recordVerseRecent(verseBook, verseChapter, verseNumber, command.directInput?.text || "");
+              }
+
+              triggerHostLiveBroadcast();
+
+              if (content) {
+                let verseDataPayload: RemoteHostSyncState["selectedVerseData"] = null;
+                if (verseBook !== undefined && verseChapter !== undefined) {
+                  let bibleData = getBible(verseLang);
+                  if (!bibleData) bibleData = await loadBible(verseLang);
+                  const chapterVerses = bibleData?.[verseBook]?.[verseChapter - 1];
+                  if (chapterVerses && chapterVerses.length > 0) {
+                    verseDataPayload = {
+                      book: verseBook,
+                      chapter: verseChapter,
+                      lang: verseLang,
+                      verses: chapterVerses,
+                    };
+                  }
+                }
+
+                void get().broadcastDelta({
+                  currentLive: {
+                    id: content.id,
+                    title: content.title,
+                    type: "bible_verse",
+                    details: (content.body as any)?.text?.slice(0, 300),
+                    metadata: content.metadata as any,
+                  },
+                  selectedVerseData: verseDataPayload,
+                  recentVerses: useBibleRecent.getState().items.slice(0, 20),
+                  blackScreen: false,
+                });
+                suppressNextDebouncedSync();
+              }
+              break;
+            }
+
+            case "PROJECT_SONG_SLIDE": {
+              useSongsStore.getState().touchUserSong(command.input.songId);
+              useSongsRecent.getState().push({
+                songId: command.input.songId,
+                slideIndex: command.input.slideIndex,
+                title: command.input.title,
+                preview: truncateGraphemes(command.input.text, 80),
+              });
+              const content = projectSongSlide(command.input);
+              triggerHostLiveBroadcast();
+              void get().broadcastDelta({
+                currentLive: {
+                  id: content.id,
+                  title: content.title,
+                  type: "song_slide",
+                  details: (content.body as any)?.lines?.slice(0, 4)?.join("\n"),
+                  metadata: {
+                    ...(content.metadata as any),
+                    totalSlides: command.input.totalSlides,
+                  },
+                },
+                blackScreen: false,
+              });
+              suppressNextDebouncedSync();
+              break;
+            }
+
+            case "PROJECT_MEDIA": {
+              const content = await projectMediaById(command.mediaId);
+              triggerHostLiveBroadcast();
+              if (content) {
+                void get().broadcastDelta({
+                  currentLive: {
+                    id: content.id,
+                    title: content.title,
+                    type: content.type,
+                    metadata: content.metadata as any,
+                  },
+                  blackScreen: false,
+                });
+                suppressNextDebouncedSync();
+              }
+              break;
+            }
+
+            case "PROJECT_TEXT": {
+              const content = projectTextSlide(command.input);
+              triggerHostLiveBroadcast();
+              void get().broadcastDelta({
+                currentLive: {
+                  id: content.id,
+                  title: content.title,
+                  type: "live_text",
+                  details: (content.body as any)?.text?.slice(0, 300),
+                  metadata: content.metadata as any,
+                },
+                blackScreen: false,
+              });
+              suppressNextDebouncedSync();
+              break;
+            }
+
+            case "TRANSPORT": {
+              if (command.subAction === "BLACK") {
+                projectionEngine.setBlack(Boolean(command.value));
+                void get().broadcastDelta({ blackScreen: Boolean(command.value) });
+              } else if (command.subAction === "CLEAR") {
+                projectionEngine.clear();
+              } else if (command.subAction === "PLAY") {
+                projectionEngine.play();
+              } else if (command.subAction === "PAUSE") {
+                projectionEngine.pause();
+              } else if (command.subAction === "NEXT" || command.subAction === "PREV") {
+                const delta = command.subAction === "NEXT" ? 1 : -1;
+                const cur = projectionEngine.getCurrent() || latestEmittedContent;
+                if (cur?.type === "song_slide" && cur.metadata?.songId != null) {
+                  const songId = Number(cur.metadata.songId);
+                  const curIdx = Number(cur.metadata.slideIndex ?? 0);
+                  const song = getSongs()?.find((s) => s.id === songId);
+                  if (song && song.slides.length > 0) {
+                    const nextIdx = Math.max(0, Math.min(curIdx + delta, song.slides.length - 1));
+                    const text = song.slides[nextIdx] ?? song.content;
+                    const content = projectSongSlide({
+                      songId: song.id,
+                      slideIndex: nextIdx,
+                      totalSlides: song.slides.length,
+                      title: song.title,
+                      text,
+                    });
+                    useSongsRecent.getState().push({
+                      songId: song.id,
+                      slideIndex: nextIdx,
+                      title: song.title,
+                      preview: truncateGraphemes(text, 80),
+                    });
+                    triggerHostLiveBroadcast();
+                    void get().broadcastDelta({
+                      currentLive: {
+                        id: content.id,
+                        title: content.title,
+                        type: "song_slide",
+                        details: (content.body as any)?.lines?.slice(0, 4)?.join("\n"),
+                        metadata: { ...(content.metadata as any), totalSlides: song.slides.length },
+                      },
+                      blackScreen: false,
+                    });
+                    suppressNextDebouncedSync();
+                  }
+                } else if (
+                  cur?.type === "bible_verse" &&
+                  cur.metadata?.book != null &&
+                  cur.metadata?.chapter != null &&
+                  cur.metadata?.verse != null
+                ) {
+                  const book = Number(cur.metadata.book);
+                  const chapter = Number(cur.metadata.chapter);
+                  const verse = Number(cur.metadata.verse);
+                  const taCh = getBible("ta")?.[book]?.[chapter - 1];
+                  const enCh = getBible("en")?.[book]?.[chapter - 1];
+                  const maxVerse = Math.max(taCh?.length ?? 0, enCh?.length ?? 0, 1);
+                  const nextVerse = Math.max(1, Math.min(verse + delta, maxVerse));
+                  if (projectVerseAt({ book, chapter, verse: nextVerse })) {
+                    recordVerseRecent(book, chapter, nextVerse);
+                    triggerHostLiveBroadcast();
+                    const nextCur = latestEmittedContent || projectionEngine.getCurrent();
+                    if (nextCur) {
+                      void get().broadcastDelta({
+                        currentLive: {
+                          id: nextCur.id,
+                          title: nextCur.title,
+                          type: "bible_verse",
+                          details: (nextCur.body as any)?.text?.slice(0, 300),
+                          metadata: nextCur.metadata as any,
+                        },
+                        recentVerses: useBibleRecent.getState().items.slice(0, 20),
+                        blackScreen: false,
+                      });
+                      suppressNextDebouncedSync();
+                    }
+                  }
+                } else {
+                  if (delta > 0) projectionEngine.next();
+                  else projectionEngine.prev();
+                }
+              }
+              break;
+            }
+
+            case "REPROJECT_HISTORY": {
+              const item = command.item;
+              if (item.metadata?.verseData) {
+                projectVerseAt(item.metadata.verseData);
+              } else if (item.metadata?.slideInput) {
+                projectSongSlide(item.metadata.slideInput);
+              } else if (item.metadata?.mediaId) {
+                await projectMediaById(item.metadata.mediaId);
+              } else if (item.metadata?.textInput) {
+                projectTextSlide(item.metadata.textInput);
+              }
+              triggerHostLiveBroadcast();
+              break;
+            }
+          }
+
+          const isFastAction =
+            command.action.startsWith("PROJECT_") ||
+            command.action === "SYNC_TAB" ||
+            command.action === "SYNC_SELECT_SONG" ||
+            (command.action === "TRANSPORT" &&
+              (command.subAction === "NEXT" || command.subAction === "PREV"));
+          if (!isFastAction) {
+            void get().broadcastSyncState();
+          }
+        } catch (err) {
+          logger.error("Failed to execute remote command", err);
+        }
+        break;
+      }
+
+      case "HEARTBEAT": {
+        const curSess = get().session;
+        if (curSess) {
+          const updated = curSess.connectedDevices.map((d) =>
+            d.id === msg.clientId ? { ...d, lastSeenAt: Date.now() } : d,
+          );
+          set({ session: { ...curSess, connectedDevices: updated } });
+        }
+        break;
+      }
+    }
+  });
+
+  channel.subscribe((status) => {
+    logger.info(`Host remote channel [${channelName}] status: ${status}`);
+  });
+
+  return channel;
 }
 
 // ── Workspace State Subscriptions (Laptop User -> Mobile Remote) ───────────────
@@ -1116,4 +1497,8 @@ if (typeof window !== "undefined") {
   useProjection.subscribe(() => {
     debouncedSync.trigger();
   });
+
+  if (!window.location.pathname.startsWith("/remote") && !window.location.pathname.startsWith("/live")) {
+    void useHostRemote.getState().restoreHostSession();
+  }
 }

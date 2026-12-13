@@ -114,4 +114,5 @@ export interface HistoryEntry {
   title: string;
   sourceModule: SourceModule;
   projectedAt: number;
+  metadata?: Record<string, unknown>;
 }

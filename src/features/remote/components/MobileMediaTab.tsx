@@ -19,9 +19,14 @@ export function MobileMediaTab() {
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
   const [optimisticLiveMediaId, setOptimisticLiveMediaId] = useState<string | null>(null);
 
+  const mediaCount = mediaList.length;
   useEffect(() => {
-    requestMediaThumbnails();
-  }, [requestMediaThumbnails]);
+    if (mediaCount === 0) return;
+    const { mediaList: list, mediaThumbnails: thumbs } = useRemoteClient.getState();
+    if (list.some((m) => !thumbs[m.id] && !m.thumbnailUrl)) {
+      requestMediaThumbnails();
+    }
+  }, [mediaCount, requestMediaThumbnails]);
 
   useEffect(() => {
     if (currentLive) {
@@ -114,6 +119,17 @@ export function MobileMediaTab() {
             )}
           >
             <Video className="w-3.5 h-3.5" /> Videos
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setImageErrors({});
+              requestMediaThumbnails();
+            }}
+            className="ml-auto px-2.5 py-1.5 rounded-lg bg-muted/70 text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer flex items-center gap-1 active:scale-95"
+            title="Refresh thumbnails"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

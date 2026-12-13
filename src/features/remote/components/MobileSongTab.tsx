@@ -1,14 +1,20 @@
-import { useEffect, useState, useMemo } from "react";
-import { Search, Music, ArrowLeft, ChevronRight, SkipBack, SkipForward, Loader2, Sparkles } from "lucide-react";
+import { useEffect, useState, useMemo, useCallback } from "react";
+import { Search, Music, ArrowLeft, ChevronRight, SkipBack, SkipForward, Loader2, Sparkles, Star } from "lucide-react";
 import { useRemoteClient } from "../remote-client.store";
 import { useDebounce } from "@/hooks/useDebounce";
 import { cn } from "@/lib/utils";
+
+type RemoteSongFilter = "all" | "recent" | "mine" | "favorites";
 
 interface RemoteSong {
   id: number;
   title: string;
   slides: string[];
   scale?: string;
+  firstLine?: string;
+  matchedLine?: string;
+  isMine?: boolean;
+  isFavorite?: boolean;
 }
 
 export function MobileSongTab() {
@@ -24,6 +30,7 @@ export function MobileSongTab() {
   } = useRemoteClient();
 
   const query = searchQuery.song || "";
+  const [filter, setFilter] = useState<RemoteSongFilter>("all");
   const [songs, setSongs] = useState<RemoteSong[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
@@ -31,6 +38,7 @@ export function MobileSongTab() {
     songId: number;
     slideIndex: number;
   } | null>(null);
+  const [listRefreshKey, setListRefreshKey] = useState(0);
 
   // Clear optimistic override once currentLive catches up
   useEffect(() => {
@@ -48,7 +56,7 @@ export function MobileSongTab() {
 
   const debouncedQuery = useDebounce(query, 150);
 
-  // Search or load initial song list on demand
+  // Search or load laptop-aligned initial list (Recent -> Mine -> Library)
   useEffect(() => {
     let active = true;
     const q = debouncedQuery.trim();
@@ -56,7 +64,7 @@ export function MobileSongTab() {
     async function performSearch() {
       setLoading(true);
       try {
-        const results = await requestSongSearch(q || "a");
+        const results = await requestSongSearch(q, filter);
         if (active) {
           setSongs(results as RemoteSong[]);
         }
@@ -71,9 +79,27 @@ export function MobileSongTab() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, requestSongSearch]);
+  }, [debouncedQuery, filter, listRefreshKey, requestSongSearch]);
 
   const [activeSong, setActiveSong] = useState<RemoteSong | null>(null);
+
+  const openSongView = useCallback(
+    (song: RemoteSong) => {
+      setActiveSong(song);
+      setSelectedSongId(song.id);
+      if (currentLive?.type === "song_slide" && currentLive.metadata?.songId === song.id) {
+        const liveIdx = Number(currentLive.metadata?.slideIndex ?? 0);
+        setActiveSlideIndex(Math.max(0, Math.min(liveIdx, Math.max(0, song.slides.length - 1))));
+      } else {
+        setActiveSlideIndex(0);
+      }
+      // Optimistically bump opened song to top when browsing default/recent list
+      if (!query.trim() && (filter === "all" || filter === "recent")) {
+        setSongs((prev) => [song, ...prev.filter((s) => s.id !== song.id)]);
+      }
+    },
+    [currentLive, filter, query, setSelectedSongId],
+  );
 
   // When the host pushes selectedSongData (laptop selected a song), auto-open its slide view
   useEffect(() => {
@@ -164,6 +190,7 @@ export function MobileSongTab() {
             onClick={() => {
               setActiveSong(null);
               setSelectedSongId(null);
+              setListRefreshKey((k) => k + 1);
             }}
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground font-semibold py-1.5 px-3 rounded-lg bg-muted/70 cursor-pointer active:scale-95 transition"
           >
@@ -295,9 +322,36 @@ export function MobileSongTab() {
             </button>
           ) : null}
         </div>
+        {/* Filter Pills (matches Laptop SongsPanel filters) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none text-xs">
+          {(
+            [
+              { id: "all", label: "All Songs" },
+              { id: "recent", label: "Recent" },
+              { id: "mine", label: "Mine" },
+              { id: "favorites", label: "Favorites" },
+            ] as Array<{ id: RemoteSongFilter; label: string }>
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={cn(
+                "px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer shrink-0 active:scale-95",
+                filter === f.id
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-muted/70 text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
         <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
-          <span>{songs.length} songs available</span>
-          <span className="font-medium">Tap song to view slides</span>
+          <span>{songs.length} songs</span>
+          <span className="font-medium">
+            {query.trim() ? "Tap song to open slides" : "Last opened & recent first"}
+          </span>
         </div>
       </div>
 
@@ -306,10 +360,7 @@ export function MobileSongTab() {
         {/* Current Song on Laptop Context Banner */}
         {contextSong && !query && (
           <div
-            onClick={() => {
-              setActiveSong(contextSong);
-              setSelectedSongId(contextSong.id);
-            }}
+            onClick={() => openSongView(contextSong)}
             className="p-3.5 rounded-2xl bg-primary/10 border border-primary/30 flex items-center justify-between cursor-pointer active:scale-[0.98] transition mb-3 shadow-xs"
           >
             <div className="min-w-0 flex-1 mr-2">
@@ -350,10 +401,7 @@ export function MobileSongTab() {
             return (
               <div
                 key={song.id}
-                onClick={() => {
-                  setActiveSong(song);
-                  setSelectedSongId(song.id);
-                }}
+                onClick={() => openSongView(song)}
                 className={cn(
                   "p-3.5 rounded-2xl border transition cursor-pointer active:scale-[0.98] flex items-center justify-between gap-2 text-left",
                   isLive
@@ -362,8 +410,16 @@ export function MobileSongTab() {
                 )}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 mb-1">
+                  <div className="flex items-center gap-1.5 mb-0.5">
                     <p className="text-xs font-bold text-foreground truncate">{song.title}</p>
+                    {song.isMine && (
+                      <span className="rounded bg-primary/15 px-1.5 py-0.2 text-[9px] font-semibold text-primary shrink-0">
+                        Mine
+                      </span>
+                    )}
+                    {song.isFavorite && (
+                      <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
+                    )}
                     {isLive && (
                       <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded-full border border-emerald-500/30 shrink-0">
                         <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
@@ -371,6 +427,11 @@ export function MobileSongTab() {
                       </span>
                     )}
                   </div>
+                  {(song.matchedLine || song.firstLine) && (
+                    <p className="text-[11px] text-muted-foreground/85 truncate mb-1">
+                      {song.matchedLine || song.firstLine}
+                    </p>
+                  )}
                   <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
                     {song.scale && (
                       <span className="font-mono bg-muted/80 px-1.5 py-0.2 rounded font-medium">

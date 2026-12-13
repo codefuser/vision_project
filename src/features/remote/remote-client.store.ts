@@ -16,6 +16,7 @@ import type {
   RemoteCommandAction,
   RemoteHostSyncState,
   RemoteRecentItem,
+  RemoteRecentVerseItem,
 } from "./types";
 import { computeAuthProof, generateRandomId } from "./remote-crypto";
 
@@ -27,6 +28,52 @@ const REMOTE_MODE_KEY = "vp_remote_mode";
 const pendingSongRequests = new Map<string, (results: any[]) => void>();
 const pendingVerseRequests = new Map<string, (results: any[]) => void>();
 const pendingChapterRequests = new Map<string, (verses: string[]) => void>();
+
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectAttempts = 0;
+let isManualDisconnect = false;
+
+interface SavedRemoteSession {
+  sessionId: string;
+  salt: string;
+  sessionToken: string;
+  savedAt: number;
+}
+
+function readSavedSession(): SavedRemoteSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw =
+      localStorage.getItem(SAVED_SESSION_KEY) ?? sessionStorage.getItem(SAVED_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.sessionId && parsed?.salt && parsed?.sessionToken) {
+      return {
+        sessionId: String(parsed.sessionId).trim().toLowerCase(),
+        salt: String(parsed.salt).trim(),
+        sessionToken: String(parsed.sessionToken),
+        savedAt: Number(parsed.savedAt || Date.now()),
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+function writeSavedSession(data: SavedRemoteSession | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (data) {
+      localStorage.setItem(SAVED_SESSION_KEY, JSON.stringify(data));
+    } else {
+      localStorage.removeItem(SAVED_SESSION_KEY);
+      sessionStorage.removeItem(SAVED_SESSION_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
 
 function getInitialRemoteMode(): "full" | "projection_only" {
   if (typeof window === "undefined") return "full";
@@ -72,6 +119,8 @@ interface RemoteClientState {
   // Remote Control Mode: ON (full bidirectional tab sync) vs OFF (projection-only control)
   remoteControlMode: "full" | "projection_only";
   isHostDisabled: boolean;
+  isResuming: boolean;
+  isReconnecting: boolean;
 
   // Device-local UI state (independent search on mobile phone)
   activeTab: ActiveRemoteTab;
@@ -93,6 +142,7 @@ interface RemoteClientState {
   currentLive: RemoteHostSyncState["currentLive"];
   blackScreen: boolean;
   recentHistory: RemoteRecentItem[];
+  recentVerses: RemoteRecentVerseItem[];
   mediaList: RemoteHostSyncState["mediaList"];
   mediaThumbnails: Record<string, string>;
   textList: RemoteHostSyncState["textList"];
@@ -100,6 +150,8 @@ interface RemoteClientState {
   // Actions
   setSessionCredentials: (sessionId: string, salt: string) => void;
   authenticate: (password: string) => Promise<boolean>;
+  resumeSession: (sessionId?: string, salt?: string) => Promise<boolean>;
+  reconnectIfNeeded: () => void;
   setRemoteControlMode: (mode: "full" | "projection_only") => void;
   setActiveTab: (tab: ActiveRemoteTab) => void;
   setSearchQuery: (tab: ActiveRemoteTab, query: string) => void;
@@ -107,10 +159,24 @@ interface RemoteClientState {
   setLiveModalOpen: (open: boolean) => void;
   reprojectHistory: (item: RemoteRecentItem) => void;
   sendCommand: (action: RemoteCommandAction) => Promise<void>;
-  disconnect: () => void;
-  restoreSavedSession: () => void;
+  disconnect: (clearCredentials?: boolean) => void;
+  restoreSavedSession: () => boolean;
   requestMediaThumbnails: () => void;
-  requestSongSearch: (query: string) => Promise<Array<{ id: number; title: string; slides: string[]; scale: string }>>;
+  requestSongSearch: (
+    query: string,
+    filter?: "all" | "recent" | "mine" | "favorites",
+  ) => Promise<
+    Array<{
+      id: number;
+      title: string;
+      slides: string[];
+      scale: string;
+      firstLine?: string;
+      matchedLine?: string;
+      isMine?: boolean;
+      isFavorite?: boolean;
+    }>
+  >;
   requestVerseSearch: (query: string, lang?: "en" | "ta") => Promise<Array<{ book: number; chapter: number; verse: number; text: string; bookName: string }>>;
   requestChapterVerses: (book: number, chapter: number, lang?: "en" | "ta") => Promise<string[]>;
 }
@@ -126,6 +192,8 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
 
   remoteControlMode: getInitialRemoteMode(),
   isHostDisabled: false,
+  isResuming: false,
+  isReconnecting: false,
 
   activeTab: "verse",
   searchQuery: {
@@ -143,6 +211,7 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
   currentLive: null,
   blackScreen: false,
   recentHistory: [],
+  recentVerses: [],
   mediaList: [],
   mediaThumbnails: {},
   textList: [],
@@ -167,238 +236,77 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
       return false;
     }
 
-    set({ status: "authenticating", errorMessage: null });
-
-    // Clean up any existing channel
-    const prevChannel = get().channel;
-    if (prevChannel) {
-      try {
-        await supabase.removeChannel(prevChannel);
-      } catch (e) {
-        logger.warn("Error removing previous channel on client", e);
-      }
+    isManualDisconnect = false;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
-
-    const channelName = `${CHANNEL_PREFIX}${sessionId}`;
-    const channel = supabase.channel(channelName, {
-      config: { broadcast: { self: false } },
-    });
+    set({ status: "authenticating", errorMessage: null, isResuming: false });
 
     const clientNonce = generateRandomId("nonce", 12);
     const authProof = await computeAuthProof(password, salt, sessionId, clientNonce);
-    const deviceName = detectDeviceName();
-
-    return new Promise<boolean>((resolve) => {
-      let resolved = false;
-
-      // Timeout handler: 15s
-      const timeout = setTimeout(() => {
-        if (!resolved) {
-          resolved = true;
-          set({
-            status: "error",
-            errorMessage: "Connection timed out. Ensure laptop has started the session.",
-          });
-          resolve(false);
-        }
-      }, 15000);
-
-      // Listen for host messages
-      channel.on("broadcast", { event: "msg" }, (payload) => {
-        const msg = payload.payload as RemoteBroadcastMessage;
-        if (!msg) return;
-
-        if (msg.type === "AUTH_RESPONSE" && msg.clientNonce === clientNonce) {
-          if (!resolved) {
-            resolved = true;
-            clearTimeout(timeout);
-
-            const res = msg as RemoteAuthResponsePayload;
-            if (res.success && res.sessionToken) {
-              const sync = res.syncState;
-              const shouldSyncTab = get().remoteControlMode === "full" && Boolean(sync?.activeTab);
-              set({
-                status: "connected",
-                sessionToken: res.sessionToken,
-                errorMessage: null,
-                isHostDisabled: false,
-                activeTab: shouldSyncTab ? sync!.activeTab! : get().activeTab,
-                selectedSongId: sync?.selectedSongId ?? null,
-                selectedTextId: sync?.selectedTextId ?? null,
-                selectedSongData: sync?.selectedSongData ?? null,
-                selectedVerseData: sync?.selectedVerseData ?? null,
-                currentLive: sync?.currentLive ?? null,
-                blackScreen: Boolean(sync?.blackScreen),
-                recentHistory: sync?.recentHistory ?? [],
-                mediaList: sync?.mediaList ?? [],
-                mediaThumbnails: sync?.mediaThumbnails ?? {},
-                textList: sync?.textList ?? [],
-              });
-
-              try {
-                sessionStorage.setItem(
-                  SAVED_SESSION_KEY,
-                  JSON.stringify({
-                    sessionId,
-                    salt,
-                    sessionToken: res.sessionToken,
-                  }),
-                );
-              } catch {
-                // Ignore quota
-              }
-
-              // Notify host of our remote control mode
-              void get().sendCommand({
-                action: "SET_DEVICE_REMOTE_MODE",
-                mode: get().remoteControlMode,
-              });
-
-              resolve(true);
-            } else {
-              set({
-                status: "error",
-                errorMessage: res.error || "Incorrect password. Access denied.",
-              });
-              resolve(false);
-            }
-          }
-        } else if (msg.type === "STATE_SYNC") {
-          const sync = msg.syncState;
-          const shouldSyncTab = get().remoteControlMode === "full" && Boolean(sync.activeTab);
-          set((s) => ({
-            activeTab: shouldSyncTab ? sync.activeTab! : s.activeTab,
-            currentLive: sync.currentLive,
-            blackScreen: sync.blackScreen,
-            recentHistory: sync.recentHistory ?? s.recentHistory,
-            selectedSongId: sync.selectedSongId ?? s.selectedSongId,
-            selectedTextId: sync.selectedTextId ?? s.selectedTextId,
-            selectedSongData:
-              sync.selectedSongData !== undefined ? sync.selectedSongData : s.selectedSongData,
-            selectedVerseData:
-              sync.selectedVerseData !== undefined ? sync.selectedVerseData : s.selectedVerseData,
-            mediaList: sync.mediaList ?? s.mediaList,
-            mediaThumbnails: sync.mediaThumbnails
-              ? { ...s.mediaThumbnails, ...sync.mediaThumbnails }
-              : s.mediaThumbnails,
-            textList: sync.textList ?? s.textList,
-          }));
-        } else if (msg.type === "STATE_DELTA") {
-          // Delta received from host
-          if (msg.origin === "host") {
-            const delta = msg.delta;
-            const isFromOtherClient = !msg.originClientId || msg.originClientId !== get().clientId;
-            const shouldSyncTab =
-              get().remoteControlMode === "full" &&
-              Boolean(delta.activeTab) &&
-              isFromOtherClient;
-
-            set((s) => ({
-              activeTab: shouldSyncTab ? delta.activeTab! : s.activeTab,
-              selectedSongId:
-                delta.selectedSongId !== undefined ? delta.selectedSongId : s.selectedSongId,
-              selectedTextId:
-                delta.selectedTextId !== undefined ? delta.selectedTextId : s.selectedTextId,
-              selectedSongData:
-                delta.selectedSongData !== undefined ? delta.selectedSongData : s.selectedSongData,
-              selectedVerseData:
-                delta.selectedVerseData !== undefined ? delta.selectedVerseData : s.selectedVerseData,
-              currentLive: delta.currentLive !== undefined ? delta.currentLive : s.currentLive,
-              blackScreen: delta.blackScreen !== undefined ? delta.blackScreen : s.blackScreen,
-              recentHistory: delta.recentHistory ?? s.recentHistory,
-              mediaThumbnails: delta.mediaThumbnails
-                ? { ...s.mediaThumbnails, ...delta.mediaThumbnails }
-                : s.mediaThumbnails,
-              mediaList: delta.mediaList ?? s.mediaList,
-              textList: delta.textList ?? s.textList,
-            }));
-          }
-        } else if (msg.type === "DEVICE_PERMISSION_STATUS") {
-          const targetDeviceId = msg.deviceId || msg.clientId;
-          if (targetDeviceId === get().clientId) {
-            set({ isHostDisabled: !msg.enabled });
-            if (!msg.enabled) {
-              toast.warning("Projection control disabled by laptop host");
-            } else {
-              toast.success("Projection control re-enabled by laptop host");
-            }
-          }
-        } else if (msg.type === "DEVICE_DISCONNECTED") {
-          const targetDeviceId = msg.deviceId || msg.clientId;
-          if (targetDeviceId === get().clientId) {
-            get().disconnect();
-            set({
-              status: "error",
-              errorMessage: msg.reason || "Device disconnected by laptop host.",
-            });
-            toast.error("Disconnected by laptop host");
-          }
-        } else if (msg.type === "SONG_SEARCH_RESULTS") {
-          const cb = pendingSongRequests.get(msg.requestId);
-          if (cb) {
-            pendingSongRequests.delete(msg.requestId);
-            cb(msg.hits);
-          }
-        } else if (msg.type === "VERSE_SEARCH_RESULTS") {
-          const cb = pendingVerseRequests.get(msg.requestId);
-          if (cb) {
-            pendingVerseRequests.delete(msg.requestId);
-            cb(msg.hits);
-          }
-        } else if (msg.type === "CHAPTER_VERSES_RESPONSE") {
-          const cb = pendingChapterRequests.get(msg.requestId);
-          if (cb) {
-            pendingChapterRequests.delete(msg.requestId);
-            cb(msg.verses);
-          }
-        } else if (msg.type === "SESSION_ENDED") {
-          get().disconnect();
-          set({
-            status: "error",
-            errorMessage: msg.reason || "The host has ended this remote control session.",
-          });
-        }
-      });
-
-      // Subscribe and send auth request once connected
-      channel.subscribe(async (subStatus, err) => {
-        logger.info(`Client channel [${channelName}] status: ${subStatus}`);
-        if (subStatus === "SUBSCRIBED") {
-          try {
-            const sendRes = await channel.send({
-              type: "broadcast",
-              event: "msg",
-              payload: {
-                type: "AUTH_REQUEST",
-                clientNonce,
-                authProof,
-                device: {
-                  id: clientId,
-                  name: deviceName,
-                  userAgent: navigator.userAgent,
-                },
-              },
-            });
-            logger.info(`AUTH_REQUEST send result: ${sendRes}`);
-          } catch (sendErr) {
-            logger.error("Failed to send auth request", sendErr);
-          }
-        } else if (subStatus === "CHANNEL_ERROR" || subStatus === "TIMED_OUT") {
-          logger.warn(`Channel subscription error: ${subStatus}`, err);
-          if (!resolved) {
-            resolved = true;
-            clearTimeout(timeout);
-            set({
-              status: "error",
-              errorMessage: `Network error (${subStatus}). Check internet connection and verify laptop session is active.`,
-            });
-            resolve(false);
-          }
-        }
-      });
-
-      set({ channel });
+    return connectChannel({
+      mode: "auth",
+      sessionId,
+      salt,
+      clientId,
+      clientNonce,
+      authProof,
+      get,
+      set,
     });
+  },
+
+  resumeSession: async (overrideSessionId?: string, overrideSalt?: string): Promise<boolean> => {
+    const saved = readSavedSession();
+    const sessionId = (overrideSessionId || get().sessionId || saved?.sessionId || "").trim().toLowerCase();
+    const salt = (overrideSalt || get().salt || saved?.salt || "").trim();
+    const token = saved && saved.sessionId === sessionId ? saved.sessionToken : get().sessionToken;
+
+    if (!sessionId || !salt || !token) {
+      return false;
+    }
+
+    isManualDisconnect = false;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+
+    set({
+      sessionId,
+      salt,
+      sessionToken: token,
+      isResuming: get().status !== "connected",
+      isReconnecting: get().status === "connected",
+      errorMessage: null,
+    });
+
+    const clientNonce = generateRandomId("nonce", 12);
+    return connectChannel({
+      mode: "resume",
+      sessionId,
+      salt,
+      clientId: get().clientId,
+      clientNonce,
+      sessionToken: token,
+      get,
+      set,
+    });
+  },
+
+  reconnectIfNeeded: () => {
+    if (isManualDisconnect) return;
+    const { status, sessionId, salt, sessionToken, isReconnecting, isResuming } = get();
+    if (!sessionId || !salt || !sessionToken) return;
+    if (isReconnecting || isResuming) return;
+    if (status === "connected") {
+      // Send a lightweight resume ping / verify channel state if socket dropped
+      const ch = get().channel as (RealtimeChannel & { state?: string }) | null;
+      if (!ch || ch.state !== "joined") {
+        void get().resumeSession(sessionId, salt);
+      }
+    }
   },
 
   setRemoteControlMode: (mode: "full" | "projection_only") => {
@@ -437,8 +345,12 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
 
   setSelectedSongId: (songId: number | null) => {
     set({ selectedSongId: songId });
-    if (get().remoteControlMode === "full" && get().status === "connected" && songId !== null) {
-      void get().sendCommand({ action: "SYNC_SELECT_SONG", songId });
+    if (get().status === "connected" && songId !== null) {
+      void get().sendCommand({
+        action: "SYNC_SELECT_SONG",
+        songId,
+        syncLaptop: get().remoteControlMode === "full",
+      });
     }
   },
 
@@ -454,9 +366,8 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
     void get().sendCommand({ action: "REPROJECT_HISTORY", item });
   },
 
-  requestSongSearch: async (query: string) => {
+  requestSongSearch: async (query: string, filter: "all" | "recent" | "mine" | "favorites" = "all") => {
     const q = query.trim();
-    if (!q) return [];
     const requestId = generateRandomId("srch", 6);
     const hostPromise = new Promise<any[]>((resolve) => {
       pendingSongRequests.set(requestId, resolve);
@@ -465,14 +376,14 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
           pendingSongRequests.delete(requestId);
           resolve([]);
         }
-      }, 2000);
+      }, 4000);
     });
 
-    void get().sendCommand({ action: "SEARCH_SONGS", query: q, requestId });
+    void get().sendCommand({ action: "SEARCH_SONGS", query: q, filter, requestId });
     const hostResults = await hostPromise;
-    if (hostResults.length > 0) return hostResults;
+    if (hostResults.length > 0 || !q) return hostResults;
 
-    // Fallback: direct lightweight Supabase REST query
+    // Fallback: direct lightweight Supabase REST query when query is non-empty
     try {
       const { data } = await supabase
         .from("songs")
@@ -508,7 +419,7 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
           pendingVerseRequests.delete(requestId);
           resolve([]);
         }
-      }, 2000);
+      }, 4000);
     });
 
     void get().sendCommand({ action: "SEARCH_VERSES", query: q, lang: lang as "en" | "ta", requestId });
@@ -548,7 +459,7 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
           pendingChapterRequests.delete(requestId);
           resolve([]);
         }
-      }, 500);
+      }, 3000);
     });
 
     void get().sendCommand({ action: "GET_CHAPTER_VERSES", book, chapter, lang: lang as "en" | "ta", requestId });
@@ -695,7 +606,12 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
     }
   },
 
-  disconnect: () => {
+  disconnect: (clearCredentials = false) => {
+    isManualDisconnect = true;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     const ch = get().channel;
     if (ch) {
       try {
@@ -704,37 +620,341 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
         // Ignore
       }
     }
-    if (typeof window !== "undefined") {
+    writeSavedSession(null);
+    if (clearCredentials && typeof window !== "undefined") {
       try {
-        sessionStorage.removeItem(SAVED_SESSION_KEY);
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("s") || url.searchParams.has("salt")) {
+          url.searchParams.delete("s");
+          url.searchParams.delete("salt");
+          window.history.replaceState({}, "", url.pathname + (url.search || ""));
+        }
       } catch {
         // Ignore
       }
     }
     set({
       status: "idle",
+      ...(clearCredentials ? { sessionId: "", salt: "" } : {}),
       sessionToken: null,
       channel: null,
       currentLive: null,
+      isResuming: false,
+      isReconnecting: false,
     });
   },
 
   restoreSavedSession: () => {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = sessionStorage.getItem(SAVED_SESSION_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.sessionId && parsed?.salt && parsed?.sessionToken) {
-          set({
-            sessionId: String(parsed.sessionId).trim().toLowerCase(),
-            salt: String(parsed.salt).trim(),
-            sessionToken: parsed.sessionToken,
-          });
-        }
-      }
-    } catch {
-      // Ignore
-    }
+    const saved = readSavedSession();
+    if (!saved) return false;
+    set({
+      sessionId: saved.sessionId,
+      salt: saved.salt,
+      sessionToken: saved.sessionToken,
+    });
+    return true;
   },
 }));
+
+async function connectChannel(opts: {
+  mode: "auth" | "resume";
+  sessionId: string;
+  salt: string;
+  clientId: string;
+  clientNonce: string;
+  authProof?: string;
+  sessionToken?: string;
+  get: () => RemoteClientState;
+  set: (
+    partial:
+      | Partial<RemoteClientState>
+      | ((state: RemoteClientState) => Partial<RemoteClientState>),
+  ) => void;
+}): Promise<boolean> {
+  const { mode, sessionId, salt, clientId, clientNonce, authProof, sessionToken, get, set } = opts;
+
+  const prevChannel = get().channel;
+  if (prevChannel) {
+    try {
+      await supabase.removeChannel(prevChannel);
+    } catch (e) {
+      logger.warn("Error removing previous channel on client", e);
+    }
+  }
+
+  const channelName = `${CHANNEL_PREFIX}${sessionId}`;
+  const channel = supabase.channel(channelName, {
+    config: { broadcast: { self: false } },
+  });
+  const deviceName = detectDeviceName();
+
+  return new Promise<boolean>((resolve) => {
+    let resolved = false;
+
+    const timeout = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        if (mode === "resume" && get().status !== "connected") {
+          set({
+            status: "idle",
+            isResuming: false,
+            isReconnecting: false,
+            errorMessage: "Could not reach laptop session. Enter password to reconnect.",
+          });
+        } else if (mode === "auth") {
+          set({
+            status: "error",
+            errorMessage: "Connection timed out. Ensure laptop has started the session.",
+          });
+        } else {
+          set({ isReconnecting: false });
+        }
+        resolve(false);
+      }
+    }, mode === "resume" ? 8000 : 15000);
+
+    channel.on("broadcast", { event: "msg" }, (payload) => {
+      const msg = payload.payload as RemoteBroadcastMessage;
+      if (!msg) return;
+
+      if (msg.type === "AUTH_RESPONSE" && msg.clientNonce === clientNonce) {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timeout);
+          reconnectAttempts = 0;
+
+          const res = msg as RemoteAuthResponsePayload;
+          if (res.success && res.sessionToken) {
+            const sync = res.syncState;
+            const shouldSyncTab = get().remoteControlMode === "full" && Boolean(sync?.activeTab);
+            set({
+              status: "connected",
+              sessionToken: res.sessionToken,
+              errorMessage: null,
+              isHostDisabled: false,
+              isResuming: false,
+              isReconnecting: false,
+              activeTab: shouldSyncTab ? sync!.activeTab! : get().activeTab,
+              selectedSongId: sync?.selectedSongId ?? null,
+              selectedTextId: sync?.selectedTextId ?? null,
+              selectedSongData: sync?.selectedSongData ?? null,
+              selectedVerseData: sync?.selectedVerseData ?? null,
+              currentLive: sync?.currentLive ?? null,
+              blackScreen: Boolean(sync?.blackScreen),
+              recentHistory: sync?.recentHistory ?? [],
+              recentVerses: sync?.recentVerses ?? [],
+              mediaList: sync?.mediaList ?? [],
+              mediaThumbnails: sync?.mediaThumbnails
+                ? { ...get().mediaThumbnails, ...sync.mediaThumbnails }
+                : get().mediaThumbnails,
+              textList: sync?.textList ?? [],
+            });
+
+            writeSavedSession({
+              sessionId,
+              salt,
+              sessionToken: res.sessionToken,
+              savedAt: Date.now(),
+            });
+
+            void get().sendCommand({
+              action: "SET_DEVICE_REMOTE_MODE",
+              mode: get().remoteControlMode,
+            });
+
+            resolve(true);
+          } else {
+            if (mode === "resume") {
+              writeSavedSession(null);
+              set({
+                status: "idle",
+                sessionToken: null,
+                isResuming: false,
+                isReconnecting: false,
+                errorMessage: res.error || "Session expired. Please enter password again.",
+              });
+            } else {
+              set({
+                status: "error",
+                isResuming: false,
+                isReconnecting: false,
+                errorMessage: res.error || "Incorrect password. Access denied.",
+              });
+            }
+            resolve(false);
+          }
+        }
+      } else if (msg.type === "STATE_SYNC") {
+        const sync = msg.syncState;
+        const shouldSyncTab = get().remoteControlMode === "full" && Boolean(sync.activeTab);
+        set((s) => ({
+          activeTab: shouldSyncTab ? sync.activeTab! : s.activeTab,
+          currentLive: sync.currentLive,
+          blackScreen: sync.blackScreen,
+          recentHistory: sync.recentHistory ?? s.recentHistory,
+          recentVerses: sync.recentVerses ?? s.recentVerses,
+          selectedSongId: sync.selectedSongId ?? s.selectedSongId,
+          selectedTextId: sync.selectedTextId ?? s.selectedTextId,
+          selectedSongData:
+            sync.selectedSongData !== undefined ? sync.selectedSongData : s.selectedSongData,
+          selectedVerseData:
+            sync.selectedVerseData !== undefined ? sync.selectedVerseData : s.selectedVerseData,
+          mediaList: sync.mediaList ?? s.mediaList,
+          mediaThumbnails: sync.mediaThumbnails
+            ? { ...s.mediaThumbnails, ...sync.mediaThumbnails }
+            : s.mediaThumbnails,
+          textList: sync.textList ?? s.textList,
+        }));
+      } else if (msg.type === "STATE_DELTA") {
+        if (msg.origin === "host") {
+          const delta = msg.delta;
+          const isFromOtherClient = !msg.originClientId || msg.originClientId !== get().clientId;
+          const shouldSyncTab =
+            get().remoteControlMode === "full" &&
+            Boolean(delta.activeTab) &&
+            isFromOtherClient;
+
+          set((s) => ({
+            activeTab: shouldSyncTab ? delta.activeTab! : s.activeTab,
+            selectedSongId:
+              delta.selectedSongId !== undefined ? delta.selectedSongId : s.selectedSongId,
+            selectedTextId:
+              delta.selectedTextId !== undefined ? delta.selectedTextId : s.selectedTextId,
+            selectedSongData:
+              delta.selectedSongData !== undefined ? delta.selectedSongData : s.selectedSongData,
+            selectedVerseData:
+              delta.selectedVerseData !== undefined ? delta.selectedVerseData : s.selectedVerseData,
+            currentLive: delta.currentLive !== undefined ? delta.currentLive : s.currentLive,
+            blackScreen: delta.blackScreen !== undefined ? delta.blackScreen : s.blackScreen,
+            recentHistory: delta.recentHistory ?? s.recentHistory,
+            recentVerses: delta.recentVerses ?? s.recentVerses,
+            mediaThumbnails: delta.mediaThumbnails
+              ? { ...s.mediaThumbnails, ...delta.mediaThumbnails }
+              : s.mediaThumbnails,
+            mediaList: delta.mediaList ?? s.mediaList,
+            textList: delta.textList ?? s.textList,
+          }));
+        }
+      } else if (msg.type === "DEVICE_PERMISSION_STATUS") {
+        const targetDeviceId = msg.deviceId || msg.clientId;
+        if (targetDeviceId === get().clientId) {
+          set({ isHostDisabled: !msg.enabled });
+          if (!msg.enabled) {
+            toast.warning("Projection control disabled by laptop host");
+          } else {
+            toast.success("Projection control re-enabled by laptop host");
+          }
+        }
+      } else if (msg.type === "DEVICE_DISCONNECTED") {
+        const targetDeviceId = msg.deviceId || msg.clientId;
+        if (targetDeviceId === get().clientId) {
+          get().disconnect(false);
+          set({
+            status: "error",
+            errorMessage: msg.reason || "Device disconnected by laptop host.",
+          });
+          toast.error("Disconnected by laptop host");
+        }
+      } else if (msg.type === "SONG_SEARCH_RESULTS") {
+        const cb = pendingSongRequests.get(msg.requestId);
+        if (cb) {
+          pendingSongRequests.delete(msg.requestId);
+          cb(msg.hits);
+        }
+      } else if (msg.type === "VERSE_SEARCH_RESULTS") {
+        const cb = pendingVerseRequests.get(msg.requestId);
+        if (cb) {
+          pendingVerseRequests.delete(msg.requestId);
+          cb(msg.hits);
+        }
+      } else if (msg.type === "CHAPTER_VERSES_RESPONSE") {
+        const cb = pendingChapterRequests.get(msg.requestId);
+        if (cb) {
+          pendingChapterRequests.delete(msg.requestId);
+          cb(msg.verses);
+        }
+      } else if (msg.type === "SESSION_ENDED") {
+        get().disconnect(false);
+        set({
+          status: "error",
+          errorMessage: msg.reason || "The host has ended this remote control session.",
+        });
+      }
+    });
+
+    channel.subscribe(async (subStatus, err) => {
+      logger.info(`Client channel [${channelName}] status: ${subStatus}`);
+      if (subStatus === "SUBSCRIBED") {
+        try {
+          const payload =
+            mode === "resume" && sessionToken
+              ? {
+                  type: "AUTH_RESUME",
+                  clientNonce,
+                  sessionToken,
+                  device: {
+                    id: clientId,
+                    name: deviceName,
+                    userAgent: navigator.userAgent,
+                  },
+                }
+              : {
+                  type: "AUTH_REQUEST",
+                  clientNonce,
+                  authProof,
+                  device: {
+                    id: clientId,
+                    name: deviceName,
+                    userAgent: navigator.userAgent,
+                  },
+                };
+          const sendRes = await channel.send({
+            type: "broadcast",
+            event: "msg",
+            payload,
+          });
+          logger.info(`${payload.type} send result: ${sendRes}`);
+        } catch (sendErr) {
+          logger.error("Failed to send auth payload", sendErr);
+        }
+      } else if (subStatus === "CHANNEL_ERROR" || subStatus === "TIMED_OUT" || subStatus === "CLOSED") {
+        logger.warn(`Channel subscription status: ${subStatus}`, err);
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timeout);
+          if (mode === "resume" && get().status !== "connected") {
+            set({
+              status: "idle",
+              isResuming: false,
+              isReconnecting: false,
+              errorMessage: `Network error (${subStatus}). Check connection and tap Connect.`,
+            });
+          } else if (mode === "auth") {
+            set({
+              status: "error",
+              errorMessage: `Network error (${subStatus}). Check internet connection and verify laptop session is active.`,
+            });
+          } else {
+            set({ isReconnecting: false });
+          }
+          resolve(false);
+        } else if (!isManualDisconnect && get().status === "connected" && get().sessionToken) {
+          // Live connection dropped (e.g. phone screen sleep or Wi-Fi switch) -> auto-reconnect!
+          if (!reconnectTimer && reconnectAttempts < 6) {
+            const delay = Math.min(1500 * Math.pow(1.5, reconnectAttempts), 10000);
+            reconnectAttempts += 1;
+            set({ isReconnecting: true });
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (!isManualDisconnect && get().status === "connected") {
+                void get().resumeSession(sessionId, salt);
+              }
+            }, delay);
+          }
+        }
+      }
+    });
+
+    set({ channel });
+  });
+}
