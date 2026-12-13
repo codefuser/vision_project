@@ -25,9 +25,24 @@ const cache: Partial<Record<BibleLang, BibleData>> = {};
 const inflight: Partial<Record<BibleLang, Promise<BibleData>>> = {};
 
 const CACHE_KEYS: Record<BibleLang, string> = {
-  en: "vision_bible_en_v1",
-  ta: "vision_bible_ta_v1",
+  en: "vision_bible_en_v2",
+  ta: "vision_bible_ta_v2",
 };
+
+const progressListeners = new Set<() => void>();
+export function subscribeBibleProgress(fn: () => void): () => void {
+  progressListeners.add(fn);
+  return () => progressListeners.delete(fn);
+}
+function notifyBibleProgress() {
+  for (const fn of progressListeners) {
+    try {
+      fn();
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
 
 export function isBibleLoaded(lang: BibleLang): boolean {
   return !!cache[lang];
@@ -159,6 +174,7 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
 
       // Persist complete Bible to IndexedDB for instant future reloads
       await set(cacheKey, bibleData);
+      notifyBibleProgress();
       logger.info(`[Bible] Complete ${lang.toUpperCase()} Bible cached to IndexedDB`);
     } catch (streamErr) {
       logger.warn("[Bible] Background stream error:", streamErr);
@@ -212,6 +228,7 @@ export async function ensureChapterLoaded(lang: BibleLang, book: number, chapter
       const v = Number(r.versecount) - 1;
       bData[book][chapter - 1][v] = r.verse;
     }
+    notifyBibleProgress();
   } catch (err) {
     logger.warn(`[Bible] On-demand chapter load failed for Book ${book + 1}:${chapter}`, err);
   }

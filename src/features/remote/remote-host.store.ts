@@ -31,7 +31,7 @@ import { useSongsRecent } from "@/stores/songs-recent.store";
 import { useBibleRecent } from "@/stores/bible-recent.store";
 import { BIBLE_BOOKS } from "@/lib/bible/books";
 import { generateVideoThumb } from "@/lib/thumbnails";
-import { getBible, loadBible } from "@/lib/bible/loader";
+import { getBible, loadBible, ensureChapterLoaded } from "@/lib/bible/loader";
 import { search as searchBible } from "@/lib/bible/search";
 import type {
   ActiveRemoteTab,
@@ -1164,6 +1164,10 @@ function createHostChannel(
                 } catch (e) {
                   logger.warn("Remote GET_CHAPTER_VERSES loadBible failed", e);
                 }
+              }
+              if (!bibleData?.[command.book]?.[command.chapter - 1]?.length) {
+                await ensureChapterLoaded(lang, command.book, command.chapter);
+                bibleData = getBible(lang);
               }
               const verses: string[] = [];
               if (bibleData && bibleData[command.book]?.[command.chapter - 1]) {
