@@ -223,6 +223,11 @@ export type RemoteCommandAction =
       requestId: string;
     }
   | {
+      action: "GET_SONG_SLIDES";
+      songId: number;
+      requestId: string;
+    }
+  | {
       action: "SEARCH_VERSES";
       query: string;
       lang: "en" | "ta";
@@ -251,12 +256,24 @@ export interface RemoteSongSearchResultsPayload {
     id: number;
     title: string;
     slides: string[];
+    slideCount?: number;
     scale: string;
     firstLine?: string;
     matchedLine?: string;
     isMine?: boolean;
     isFavorite?: boolean;
   }>;
+}
+
+export interface RemoteSongSlidesPayload {
+  type: "SONG_SLIDES_RESPONSE";
+  requestId: string;
+  song: {
+    id: number;
+    title: string;
+    slides: string[];
+    scale?: string;
+  } | null;
 }
 
 export interface RemoteVerseSearchResultsPayload {
@@ -295,6 +312,7 @@ export type RemoteBroadcastMessage =
   | RemoteCommandPayload
   | RemoteHeartbeatPayload
   | RemoteSongSearchResultsPayload
+  | RemoteSongSlidesPayload
   | RemoteVerseSearchResultsPayload
   | RemoteChapterVersesPayload
   | RemoteDevicePermissionPayload

@@ -987,7 +987,12 @@ function createHostChannel(
               const reqId = command.requestId;
               let songs = getSongs();
               if (!songs || songs.length === 0) {
-                songs = await loadSongs();
+                try {
+                  songs = await loadSongs();
+                } catch (e) {
+                  logger.warn("Remote SEARCH_SONGS loadSongs failed", e);
+                  songs = [];
+                }
               }
 
               const userSongs = useSongsStore.getState().userSongs;
@@ -1008,6 +1013,7 @@ function createHostChannel(
                 id: number;
                 title: string;
                 slides: string[];
+                slideCount: number;
                 scale: string;
                 firstLine?: string;
                 matchedLine?: string;
@@ -1036,15 +1042,17 @@ function createHostChannel(
                     for (const f of favorites) push(songs.find((x) => x.id === f.id));
                   }
                   if (filter === "all") {
-                    for (let i = 0; i < songs.length && out.length < 40; i++) push(songs[i]);
+                    for (let i = 0; i < songs.length && out.length < 35; i++) push(songs[i]);
                   }
 
-                  hits = out.slice(0, 40).map((s) => {
+                  // Send lightweight metadata (no full slides array) so search stays < 4KB
+                  hits = out.slice(0, 35).map((s) => {
                     const fl = firstLineOfSong(s);
                     return {
                       id: s.id,
                       title: s.title,
-                      slides: s.slides,
+                      slides: [],
+                      slideCount: s.slides.length,
                       scale: s.scale,
                       firstLine: fl,
                       matchedLine: fl,
@@ -1053,13 +1061,14 @@ function createHostChannel(
                     };
                   });
                 } else {
-                  const rawHits = searchSongs(q, songs, 80)
+                  const rawHits = searchSongs(q, songs, 60)
                     .filter((h) => matchesFilter(h.song))
-                    .slice(0, 40);
+                    .slice(0, 30);
                   hits = rawHits.map((h) => ({
                     id: h.song.id,
                     title: h.song.title,
-                    slides: h.song.slides,
+                    slides: [],
+                    slideCount: h.song.slides.length,
                     scale: h.song.scale,
                     firstLine: h.firstLine,
                     matchedLine: h.matchedLine,
@@ -1081,17 +1090,50 @@ function createHostChannel(
               break;
             }
 
+            case "GET_SONG_SLIDES": {
+              let songs = getSongs();
+              if (!songs || songs.length === 0) {
+                try {
+                  songs = await loadSongs();
+                } catch {
+                  songs = [];
+                }
+              }
+              const match = songs?.find((s) => s.id === command.songId) ?? null;
+              void channel.send({
+                type: "broadcast",
+                event: "msg",
+                payload: {
+                  type: "SONG_SLIDES_RESPONSE",
+                  requestId: command.requestId,
+                  song: match
+                    ? {
+                        id: match.id,
+                        title: match.title,
+                        slides: match.slides,
+                        scale: match.scale,
+                      }
+                    : null,
+                },
+              });
+              break;
+            }
+
             case "SEARCH_VERSES": {
               const q = command.query.trim();
               const reqId = command.requestId;
               const lang = command.lang || "ta";
               let bibleData = getBible(lang);
               if (!bibleData) {
-                bibleData = await loadBible(lang);
+                try {
+                  bibleData = await loadBible(lang);
+                } catch (e) {
+                  logger.warn("Remote SEARCH_VERSES loadBible failed", e);
+                }
               }
               let hits: Array<{ book: number; chapter: number; verse: number; text: string; bookName: string }> = [];
               if (bibleData && q) {
-                const rawHits = searchBible(q, bibleData, lang, 35);
+                const rawHits = searchBible(q, bibleData, lang, 30);
                 hits = rawHits.map((h) => ({
                   book: h.book,
                   chapter: h.chapter,
@@ -1117,7 +1159,11 @@ function createHostChannel(
               const lang = command.lang || "ta";
               let bibleData = getBible(lang);
               if (!bibleData) {
-                bibleData = await loadBible(lang);
+                try {
+                  bibleData = await loadBible(lang);
+                } catch (e) {
+                  logger.warn("Remote GET_CHAPTER_VERSES loadBible failed", e);
+                }
               }
               const verses: string[] = [];
               if (bibleData && bibleData[command.book]?.[command.chapter - 1]) {

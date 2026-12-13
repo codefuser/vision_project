@@ -26,8 +26,17 @@ const SAVED_SESSION_KEY = "vp_remote_saved_session";
 const REMOTE_MODE_KEY = "vp_remote_mode";
 
 const pendingSongRequests = new Map<string, (results: any[]) => void>();
+const pendingSongSlideRequests = new Map<
+  string,
+  (song: { id: number; title: string; slides: string[]; scale?: string } | null) => void
+>();
 const pendingVerseRequests = new Map<string, (results: any[]) => void>();
 const pendingChapterRequests = new Map<string, (verses: string[]) => void>();
+
+const songSearchCache = new Map<string, any[]>();
+const songSlidesCache = new Map<number, { id: number; title: string; slides: string[]; scale?: string }>();
+const verseSearchCache = new Map<string, any[]>();
+const chapterCache = new Map<string, string[]>();
 
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempts = 0;
@@ -170,6 +179,7 @@ interface RemoteClientState {
       id: number;
       title: string;
       slides: string[];
+      slideCount?: number;
       scale: string;
       firstLine?: string;
       matchedLine?: string;
@@ -177,6 +187,9 @@ interface RemoteClientState {
       isFavorite?: boolean;
     }>
   >;
+  requestSongSlides: (
+    songId: number,
+  ) => Promise<{ id: number; title: string; slides: string[]; scale?: string } | null>;
   requestVerseSearch: (query: string, lang?: "en" | "ta") => Promise<Array<{ book: number; chapter: number; verse: number; text: string; bookName: string }>>;
   requestChapterVerses: (book: number, chapter: number, lang?: "en" | "ta") => Promise<string[]>;
 }
@@ -368,22 +381,34 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
 
   requestSongSearch: async (query: string, filter: "all" | "recent" | "mine" | "favorites" = "all") => {
     const q = query.trim();
+    const cacheKey = `${filter}::${q.toLowerCase()}`;
+    if (q && songSearchCache.has(cacheKey)) {
+      return songSearchCache.get(cacheKey)!;
+    }
+
     const requestId = generateRandomId("srch", 6);
-    const hostPromise = new Promise<any[]>((resolve) => {
-      pendingSongRequests.set(requestId, resolve);
+    const hostResult = await new Promise<{ hits: any[]; timedOut: boolean }>((resolve) => {
+      pendingSongRequests.set(requestId, (hits) => resolve({ hits, timedOut: false }));
       setTimeout(() => {
         if (pendingSongRequests.has(requestId)) {
           pendingSongRequests.delete(requestId);
-          resolve([]);
+          resolve({ hits: [], timedOut: true });
         }
-      }, 4000);
+      }, 2200);
+      void get().sendCommand({ action: "SEARCH_SONGS", query: q, filter, requestId });
     });
 
-    void get().sendCommand({ action: "SEARCH_SONGS", query: q, filter, requestId });
-    const hostResults = await hostPromise;
-    if (hostResults.length > 0 || !q) return hostResults;
+    if (!hostResult.timedOut) {
+      if (q && hostResult.hits.length > 0) {
+        if (songSearchCache.size > 60) songSearchCache.clear();
+        songSearchCache.set(cacheKey, hostResult.hits);
+      }
+      return hostResult.hits;
+    }
 
-    // Fallback: direct lightweight Supabase REST query when query is non-empty
+    if (!q) return [];
+
+    // Fallback only when host timed out
     try {
       const { data } = await supabase
         .from("songs")
@@ -392,15 +417,19 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
         .limit(30);
 
       if (data && data.length > 0) {
-        return data.map((r: any) => ({
-          id: r.id,
-          title: r.title,
-          slides: (r.content || "")
+        return data.map((r: any) => {
+          const slides = (r.content || "")
             .split(/\n\s*\n+/)
             .map((s: string) => s.trim())
-            .filter(Boolean),
-          scale: r.scale || "",
-        }));
+            .filter(Boolean);
+          return {
+            id: r.id,
+            title: r.title,
+            slides,
+            slideCount: slides.length,
+            scale: r.scale || "",
+          };
+        });
       }
     } catch {
       // Ignore
@@ -408,25 +437,66 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
     return [];
   },
 
+  requestSongSlides: async (songId: number) => {
+    const selected = get().selectedSongData;
+    if (selected && selected.id === songId && selected.slides.length > 0) {
+      songSlidesCache.set(songId, selected);
+      return selected;
+    }
+    if (songSlidesCache.has(songId)) {
+      return songSlidesCache.get(songId)!;
+    }
+
+    const requestId = generateRandomId("sldg", 6);
+    const song = await new Promise<{ id: number; title: string; slides: string[]; scale?: string } | null>(
+      (resolve) => {
+        pendingSongSlideRequests.set(requestId, resolve);
+        setTimeout(() => {
+          if (pendingSongSlideRequests.has(requestId)) {
+            pendingSongSlideRequests.delete(requestId);
+            resolve(null);
+          }
+        }, 2200);
+        void get().sendCommand({ action: "GET_SONG_SLIDES", songId, requestId });
+      },
+    );
+
+    if (song && song.slides.length > 0) {
+      if (songSlidesCache.size > 100) songSlidesCache.clear();
+      songSlidesCache.set(songId, song);
+    }
+    return song;
+  },
+
   requestVerseSearch: async (query: string, lang = "ta") => {
     const q = query.trim();
     if (!q) return [];
+    const cacheKey = `${lang}::${q.toLowerCase()}`;
+    if (verseSearchCache.has(cacheKey)) {
+      return verseSearchCache.get(cacheKey)!;
+    }
+
     const requestId = generateRandomId("vsrch", 6);
-    const hostPromise = new Promise<any[]>((resolve) => {
-      pendingVerseRequests.set(requestId, resolve);
+    const hostResult = await new Promise<{ hits: any[]; timedOut: boolean }>((resolve) => {
+      pendingVerseRequests.set(requestId, (hits) => resolve({ hits, timedOut: false }));
       setTimeout(() => {
         if (pendingVerseRequests.has(requestId)) {
           pendingVerseRequests.delete(requestId);
-          resolve([]);
+          resolve({ hits: [], timedOut: true });
         }
-      }, 4000);
+      }, 2200);
+      void get().sendCommand({ action: "SEARCH_VERSES", query: q, lang: lang as "en" | "ta", requestId });
     });
 
-    void get().sendCommand({ action: "SEARCH_VERSES", query: q, lang: lang as "en" | "ta", requestId });
-    const hostResults = await hostPromise;
-    if (hostResults.length > 0) return hostResults;
+    if (!hostResult.timedOut) {
+      if (hostResult.hits.length > 0) {
+        if (verseSearchCache.size > 60) verseSearchCache.clear();
+        verseSearchCache.set(cacheKey, hostResult.hits);
+      }
+      return hostResult.hits;
+    }
 
-    // Fallback direct lightweight Supabase REST query
+    // Fallback only when host timed out
     try {
       const tableName = lang === "en" ? "english_bible" : "tamil_bible";
       const { data } = await supabase
@@ -451,22 +521,32 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
   },
 
   requestChapterVerses: async (book: number, chapter: number, lang = "ta") => {
+    const cacheKey = `${lang}:${book}:${chapter}`;
+    if (chapterCache.has(cacheKey)) {
+      return chapterCache.get(cacheKey)!;
+    }
+
     const requestId = generateRandomId("chvs", 6);
-    const hostPromise = new Promise<string[]>((resolve) => {
-      pendingChapterRequests.set(requestId, resolve);
+    const hostResult = await new Promise<{ verses: string[]; timedOut: boolean }>((resolve) => {
+      pendingChapterRequests.set(requestId, (verses) => resolve({ verses, timedOut: false }));
       setTimeout(() => {
         if (pendingChapterRequests.has(requestId)) {
           pendingChapterRequests.delete(requestId);
-          resolve([]);
+          resolve({ verses: [], timedOut: true });
         }
-      }, 3000);
+      }, 2000);
+      void get().sendCommand({ action: "GET_CHAPTER_VERSES", book, chapter, lang: lang as "en" | "ta", requestId });
     });
 
-    void get().sendCommand({ action: "GET_CHAPTER_VERSES", book, chapter, lang: lang as "en" | "ta", requestId });
-    const hostResults = await hostPromise;
-    if (hostResults.length > 0) return hostResults;
+    if (!hostResult.timedOut) {
+      if (hostResult.verses.length > 0) {
+        if (chapterCache.size > 50) chapterCache.clear();
+        chapterCache.set(cacheKey, hostResult.verses);
+      }
+      return hostResult.verses;
+    }
 
-    // Fallback direct lightweight Supabase REST query
+    // Fallback only when host timed out
     try {
       const tableName = lang === "en" ? "english_bible" : "tamil_bible";
       const { data } = await supabase
@@ -477,7 +557,9 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
         .order("versecount");
 
       if (data && data.length > 0) {
-        return data.map((r: any) => r.verse);
+        const mapped = data.map((r: any) => r.verse);
+        chapterCache.set(cacheKey, mapped);
+        return mapped;
       }
     } catch {
       // Ignore
@@ -860,6 +942,12 @@ async function connectChannel(opts: {
         if (cb) {
           pendingSongRequests.delete(msg.requestId);
           cb(msg.hits);
+        }
+      } else if (msg.type === "SONG_SLIDES_RESPONSE") {
+        const cb = pendingSongSlideRequests.get(msg.requestId);
+        if (cb) {
+          pendingSongSlideRequests.delete(msg.requestId);
+          cb(msg.song);
         }
       } else if (msg.type === "VERSE_SEARCH_RESULTS") {
         const cb = pendingVerseRequests.get(msg.requestId);

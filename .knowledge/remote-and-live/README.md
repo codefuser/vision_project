@@ -84,7 +84,7 @@ The mobile remote app is optimized for single-thumb smartphone operation during 
 * **Re-Projection History**: `HistoryEntry.metadata` carries `verseData`/`slideInput`/`mediaId`/`textInput` so tapping any item in `MobileRecentSheet` (`REPROJECT_HISTORY`) re-projects reliably.
 * **Text Tab**: Quick one-tap preset announcement chips (*Welcome*, *Opening Prayer*, *Offering & Tithes*, *Benediction*), custom message authoring, and saved church announcements.
 * **Transport Dock**: Dedicated Blackout toggle, Stage Clear, and instant stage simulation preview.
-* **Offloaded Host Search**: Mobile phones do not download the 30MB+ Bible or song datasets. Instead, search queries are transmitted to the laptop host (`SEARCH_SONGS`, `SEARCH_VERSES`), and only the matching results are broadcast back to the phone!
+* **Offloaded Host Search**: Mobile phones do not download the 30MB+ Bible or song datasets. Search queries are transmitted to the laptop host (`SEARCH_SONGS`, `SEARCH_VERSES`), returning compact ~3KB metadata hits (`slideCount` with empty `slides[]` for songs) and lazy-loading single-song slides via `GET_SONG_SLIDES` with client-side LRU caches (`songSearchCache`, `songSlidesCache`, `verseSearchCache`, `chapterCache`) to avoid repeated network roundtrips. Host wraps `loadBible`/`loadSongs` in `try/catch` so missing datasets reply immediately with empty results instead of stalling the phone on timeouts.
 
 ### Key Invariants (added 2026-09-20)
 | Invariant | Detail |

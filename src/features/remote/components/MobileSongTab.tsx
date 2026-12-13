@@ -10,6 +10,7 @@ interface RemoteSong {
   id: number;
   title: string;
   slides: string[];
+  slideCount?: number;
   scale?: string;
   firstLine?: string;
   matchedLine?: string;
@@ -27,12 +28,14 @@ export function MobileSongTab() {
     setSelectedSongId,
     selectedSongData,
     requestSongSearch,
+    requestSongSlides,
   } = useRemoteClient();
 
   const query = searchQuery.song || "";
   const [filter, setFilter] = useState<RemoteSongFilter>("all");
   const [songs, setSongs] = useState<RemoteSong[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingSlides, setLoadingSlides] = useState(false);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [optimisticLiveSlide, setOptimisticLiveSlide] = useState<{
     songId: number;
@@ -54,7 +57,7 @@ export function MobileSongTab() {
     }
   }, [currentLive, optimisticLiveSlide]);
 
-  const debouncedQuery = useDebounce(query, 150);
+  const debouncedQuery = useDebounce(query, 220);
 
   // Search or load laptop-aligned initial list (Recent -> Mine -> Library)
   useEffect(() => {
@@ -93,7 +96,8 @@ export function MobileSongTab() {
       setSelectedSongId(song.id);
       if (currentLive?.type === "song_slide" && currentLive.metadata?.songId === song.id) {
         const liveIdx = Number(currentLive.metadata?.slideIndex ?? 0);
-        setActiveSlideIndex(Math.max(0, Math.min(liveIdx, Math.max(0, song.slides.length - 1))));
+        const total = song.slideCount ?? song.slides.length;
+        setActiveSlideIndex(Math.max(0, Math.min(liveIdx, Math.max(0, total - 1))));
       } else {
         setActiveSlideIndex(0);
       }
@@ -101,8 +105,19 @@ export function MobileSongTab() {
       if (!query.trim() && (filter === "all" || filter === "recent")) {
         setSongs((prev) => [song, ...prev.filter((s) => s.id !== song.id)]);
       }
+      // Fetch full slides on demand when search list carried lightweight metadata
+      if (song.slides.length === 0) {
+        setLoadingSlides(true);
+        void requestSongSlides(song.id)
+          .then((full) => {
+            if (full && full.slides.length > 0) {
+              setActiveSong((prev) => (prev && prev.id === full.id ? { ...prev, ...full } : prev));
+            }
+          })
+          .finally(() => setLoadingSlides(false));
+      }
     },
-    [currentLive, filter, query, setSelectedSongId],
+    [currentLive, filter, query, requestSongSlides, setSelectedSongId],
   );
 
   // Auto-open slide view only when the host switches to a different song ID
@@ -209,7 +224,7 @@ export function MobileSongTab() {
                 </span>
               )}
               <span className="text-[10px] text-muted-foreground font-mono">
-                {selectedSong.slides.length} Slides
+                {selectedSong.slides.length || selectedSong.slideCount || 0} Slides
               </span>
             </div>
           </div>
@@ -217,7 +232,13 @@ export function MobileSongTab() {
 
         {/* Slides List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5 pb-28">
-          {selectedSong.slides.map((slideText, idx) => {
+          {loadingSlides && selectedSong.slides.length === 0 ? (
+            <div className="py-16 text-center space-y-2">
+              <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto" />
+              <p className="text-xs text-muted-foreground">Loading slides...</p>
+            </div>
+          ) : (
+            selectedSong.slides.map((slideText, idx) => {
             const isOptimisticMatch =
               optimisticLiveSlide !== null &&
               optimisticLiveSlide.songId === selectedSong.id &&
@@ -264,7 +285,8 @@ export function MobileSongTab() {
                 </p>
               </div>
             );
-          })}
+          })
+          )}
         </div>
 
         {/* Floating Quick Slide Navigation Bar */}
@@ -439,7 +461,7 @@ export function MobileSongTab() {
                         {song.scale}
                       </span>
                     )}
-                    <span>{song.slides.length} slides</span>
+                    <span>{song.slideCount ?? song.slides.length} slides</span>
                   </div>
                 </div>
 
