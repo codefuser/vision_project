@@ -91,6 +91,7 @@ export function SongsPanel() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const lastSearchKeyRef = useRef<string>("");
   // 120ms single debounce for instant search-as-you-type response
   const debouncedQuery = useDebounce(query, 120);
   const [results, setResults] = useState<SongHit[]>([]);
@@ -131,6 +132,7 @@ export function SongsPanel() {
   const recent = useSongsRecent((s) => s.items);
   const counts = useSongsRecent((s) => s.counts);
   const pushRecent = useSongsRecent((s) => s.push);
+  const touchRecent = useSongsRecent((s) => s.touch);
 
   useEffect(() => {
     void ensureLoaded();
@@ -152,6 +154,9 @@ export function SongsPanel() {
     if (!loaded || !allSongs) return;
     const songs = allSongs;
     const q = debouncedQuery.trim();
+    const searchKey = `${q}::${filter}`;
+    const searchKeyChanged = searchKey !== lastSearchKeyRef.current;
+    lastSearchKeyRef.current = searchKey;
     const favIds = new Set(favorites.map((f) => f.id));
     const userIds = new Set(userSongs.map((u) => u.id));
     const recentIds = new Set(recent.map((r) => r.songId));
@@ -204,6 +209,13 @@ export function SongsPanel() {
         });
         seen.add(s.id);
       };
+      // Show last opened/projected songs at the very top, above "Mine" songs.
+      if (filter === "all" || filter === "recent") {
+        for (const r of recent) {
+          const s = songs.find((x) => x.id === r.songId);
+          if (s) push(s);
+        }
+      }
       if (filter === "all" || filter === "mine" || filter === "added") {
         const list =
           filter === "added"
@@ -211,12 +223,6 @@ export function SongsPanel() {
             : userSongs;
         for (const u of list) {
           const s = songs.find((x) => x.id === u.id);
-          if (s) push(s);
-        }
-      }
-      if (filter === "all" || filter === "recent") {
-        for (const r of recent) {
-          const s = songs.find((x) => x.id === r.songId);
           if (s) push(s);
         }
       }
@@ -242,18 +248,31 @@ export function SongsPanel() {
       }
       setResults(out);
       setSearchMs(null);
-      setActiveIdx(0);
+      if (searchKeyChanged) {
+        setActiveIdx(0);
+      } else {
+        const curId = useSongsStore.getState().selectedSongId;
+        if (curId != null) {
+          const idx = out.findIndex((h) => h.song.id === curId);
+          if (idx >= 0) setActiveIdx(idx);
+        }
+      }
       return;
     }
 
+    let cancelled = false;
     void executeSearch(q, 200).then(({ hits, searchMs: ms }) => {
+      if (cancelled) return;
       const filteredHits = hits.filter((h) => applyFilter(h.song)).slice(0, 120);
       setSearchMs(ms);
       startTransition(() => {
         setResults(filteredHits);
-        setActiveIdx(0);
+        if (searchKeyChanged) setActiveIdx(0);
       });
     });
+    return () => {
+      cancelled = true;
+    };
   }, [debouncedQuery, loaded, allSongs, recent, userSongs, favorites, filter, counts, executeSearch]);
 
   // (Suggestion dropdown removed — results panel is the single source of truth.)
@@ -286,7 +305,15 @@ export function SongsPanel() {
 
   const openSong = (song: Song) => {
     selectSong(song.id);
-    setActiveSlideById((m) => ({ ...m, [song.id]: m[song.id] ?? 0 }));
+    const slideIndex = activeSlideById[song.id] ?? 0;
+    setActiveSlideById((m) => ({ ...m, [song.id]: slideIndex }));
+    const text = song.slides[slideIndex] ?? song.content;
+    touchRecent({
+      songId: song.id,
+      slideIndex,
+      title: song.title,
+      preview: truncateGraphemes(text, 80),
+    });
   };
 
   // ── shortcuts ── (skipped while the editor dialog is open so the textarea

@@ -78,6 +78,8 @@ const isIsolated = isProjectorPopup || isRemote || isLive;
 
 * **Bible Verse Lists**: Uses `@tanstack/react-virtual` in `BiblePanel.tsx`. Allows instant scrolling through thousands of verse search hits or entire chapters without DOM lag.
 * **Song Lists**: Uses `@tanstack/react-virtual` in `SongsPanel.tsx` coupled with Web Worker offloading for search computations.
+  * When search query is empty (`filter === "all"`), `useSongsRecent.items` (most recently opened/projected songs) render first at the top, followed by `userSongs` (`Mine`), then the remaining library songs.
+  * `openSong()` calls `useSongsRecent.touch()` to move the opened song to the top without incrementing `counts`; `project()` calls `useSongsRecent.push()` which increments projection `counts`.
 * **Grapheme Truncation**: Tamil text is truncated using Unicode grapheme cluster boundary splitting (`src/lib/songs/grapheme.ts`) so Tamil vowel signs (*kombu*, *pulli*) never break across lines or truncation points.
 
 ---

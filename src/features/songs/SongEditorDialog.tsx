@@ -14,9 +14,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { buildSlides } from "@/lib/songs/loader";
+import { buildSlides, getSongs } from "@/lib/songs/loader";
+import { truncateGraphemes } from "@/lib/songs/grapheme";
 import { useSongsStore } from "@/lib/songs/store";
-import { getSongs } from "@/lib/songs/loader";
+import { useSongsRecent } from "@/stores/songs-recent.store";
 import { toast } from "sonner";
 
 interface Props {
@@ -81,6 +82,12 @@ export function SongEditorDialog({ open, onOpenChange, editingId }: Props) {
     } else {
       const id = addUserSong({ title: t, content: c });
       selectSong(id);
+      useSongsRecent.getState().touch({
+        songId: id,
+        slideIndex: 0,
+        title: t,
+        preview: truncateGraphemes(slides[0] ?? c, 80),
+      });
       toast.success("Song created");
     }
     onOpenChange(false);
