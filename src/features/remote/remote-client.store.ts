@@ -183,6 +183,8 @@ interface RemoteClientState {
       scale: string;
       firstLine?: string;
       matchedLine?: string;
+      contextLines?: Array<{ text: string; isMatch: boolean }>;
+      highlightTokens?: string[];
       isMine?: boolean;
       isFavorite?: boolean;
     }>

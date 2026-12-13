@@ -14,8 +14,41 @@ interface RemoteSong {
   scale?: string;
   firstLine?: string;
   matchedLine?: string;
+  contextLines?: Array<{ text: string; isMatch: boolean }>;
+  highlightTokens?: string[];
   isMine?: boolean;
   isFavorite?: boolean;
+}
+
+function HighlightedText({
+  text,
+  highlightTokens = [],
+}: {
+  text: string;
+  highlightTokens?: string[];
+}) {
+  const validTokens = highlightTokens.filter((t) => t && t.trim().length >= 2);
+  if (!validTokens.length) return <>{text}</>;
+  try {
+    const escaped = validTokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const regex = new RegExp(`(${escaped.join("|")})`, "gi");
+    const parts = text.split(regex);
+    return (
+      <>
+        {parts.map((part, i) =>
+          i % 2 === 1 ? (
+            <mark key={i} className="bg-primary/25 text-primary font-bold px-0.5 rounded">
+              {part}
+            </mark>
+          ) : (
+            <span key={i}>{part}</span>
+          ),
+        )}
+      </>
+    );
+  } catch {
+    return <>{text}</>;
+  }
 }
 
 export function MobileSongTab() {
@@ -57,7 +90,7 @@ export function MobileSongTab() {
     }
   }, [currentLive, optimisticLiveSlide]);
 
-  const debouncedQuery = useDebounce(query, 220);
+  const debouncedQuery = useDebounce(query, 120);
 
   // Search or load laptop-aligned initial list (Recent -> Mine -> Library)
   useEffect(() => {
@@ -433,8 +466,13 @@ export function MobileSongTab() {
                 )}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 mb-0.5">
-                    <p className="text-xs font-bold text-foreground truncate">{song.title}</p>
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <p className="text-xs font-bold text-foreground truncate">
+                      <HighlightedText
+                        text={song.title || song.firstLine || ""}
+                        highlightTokens={song.highlightTokens}
+                      />
+                    </p>
                     {song.isMine && (
                       <span className="rounded bg-primary/15 px-1.5 py-0.2 text-[9px] font-semibold text-primary shrink-0">
                         Mine
@@ -450,10 +488,34 @@ export function MobileSongTab() {
                       </span>
                     )}
                   </div>
-                  {(song.matchedLine || song.firstLine) && (
-                    <p className="text-[11px] text-muted-foreground/85 truncate mb-1">
-                      {song.matchedLine || song.firstLine}
-                    </p>
+                  {song.contextLines && song.contextLines.length > 0 ? (
+                    <div className="mt-1 mb-1.5 space-y-0.5 border-l-2 border-primary/30 pl-2">
+                      {song.contextLines.map((line, idx) => (
+                        <div
+                          key={idx}
+                          className={cn(
+                            "truncate text-[11px]",
+                            line.isMatch
+                              ? "text-foreground/95 font-medium"
+                              : "text-muted-foreground/75",
+                          )}
+                        >
+                          <HighlightedText
+                            text={line.text}
+                            highlightTokens={song.highlightTokens}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    (song.matchedLine || song.firstLine) && (
+                      <p className="text-[11px] text-muted-foreground/85 truncate mb-1">
+                        <HighlightedText
+                          text={song.matchedLine || song.firstLine || ""}
+                          highlightTokens={song.highlightTokens}
+                        />
+                      </p>
+                    )
                   )}
                   <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
                     {song.scale && (

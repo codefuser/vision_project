@@ -62,7 +62,7 @@ export function MobileVerseTab() {
     }
   }, [currentLive, optimisticLiveVerse]);
 
-  const debouncedQuery = useDebounce(query, 220);
+  const debouncedQuery = useDebounce(query, 120);
 
   // Auto-navigate to the book+chapter when laptop projects a verse
   // This ensures the phone mirrors the laptop without the user having to search

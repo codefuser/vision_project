@@ -25,7 +25,7 @@ import { useWorkspace, type WorkspaceTab } from "@/features/workspace/workspace.
 import { useBibleStore } from "@/lib/bible/store";
 import { useSongsStore } from "@/lib/songs/store";
 import { getSongs, loadSongs, type Song } from "@/lib/songs/loader";
-import { searchSongs } from "@/lib/songs/search";
+import { ensureSongWorkerIndexed, searchSongsInWorker } from "@/lib/songs/use-song-search-worker";
 import { truncateGraphemes } from "@/lib/songs/grapheme";
 import { useSongsRecent } from "@/stores/songs-recent.store";
 import { useBibleRecent } from "@/stores/bible-recent.store";
@@ -336,8 +336,10 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
 
     const channel = createHostChannel(newSession, get, set);
 
-    // Pre-warm songs and bible datasets in background for instant search on mobile
-    loadSongs().catch(() => {});
+    // Pre-warm songs, worker index, and bible datasets in background for instant search on mobile
+    loadSongs()
+      .then((s) => ensureSongWorkerIndexed(s))
+      .catch(() => {});
     loadBible("ta").catch(() => {});
     loadBible("en").catch(() => {});
 
@@ -353,7 +355,9 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
     if (!saved) return;
     const tokens = new Set<string>(saved.tokens || []);
     const channel = createHostChannel(saved.session, get, set);
-    loadSongs().catch(() => {});
+    loadSongs()
+      .then((s) => ensureSongWorkerIndexed(s))
+      .catch(() => {});
     loadBible("ta").catch(() => {});
     loadBible("en").catch(() => {});
     set({ session: saved.session, channel, tokens });
@@ -669,6 +673,21 @@ function firstLineOfSong(s: Song): string {
     }
   }
   return s.title;
+}
+
+function initialContextLines(s: Song): Array<{ text: string; isMatch: boolean }> {
+  const lines: string[] = [];
+  for (const slide of s.slides) {
+    for (const line of slide.split("\n")) {
+      const t = line.trim();
+      if (t) {
+        lines.push(t);
+        if (lines.length >= 4) break;
+      }
+    }
+    if (lines.length >= 4) break;
+  }
+  return lines.map((text, idx) => ({ text, isMatch: idx === 0 }));
 }
 
 function createHostChannel(
@@ -1017,9 +1036,12 @@ function createHostChannel(
                 scale: string;
                 firstLine?: string;
                 matchedLine?: string;
+                contextLines?: Array<{ text: string; isMatch: boolean }>;
+                highlightTokens?: string[];
                 isMine?: boolean;
                 isFavorite?: boolean;
               }> = [];
+              let searchMs: number | undefined;
 
               if (songs && songs.length > 0) {
                 if (!q) {
@@ -1048,6 +1070,7 @@ function createHostChannel(
                   // Send lightweight metadata (no full slides array) so search stays < 4KB
                   hits = out.slice(0, 35).map((s) => {
                     const fl = firstLineOfSong(s);
+                    const ctx = initialContextLines(s);
                     return {
                       id: s.id,
                       title: s.title,
@@ -1056,14 +1079,18 @@ function createHostChannel(
                       scale: s.scale,
                       firstLine: fl,
                       matchedLine: fl,
+                      contextLines: ctx.length > 0 ? ctx : [{ text: fl, isMatch: false }],
+                      highlightTokens: [],
                       isMine: userIds.has(s.id),
                       isFavorite: favIds.has(s.id),
                     };
                   });
                 } else {
-                  const rawHits = searchSongs(q, songs, 60)
+                  const workerRes = await searchSongsInWorker(q, songs, 80);
+                  searchMs = workerRes.searchMs;
+                  const rawHits = workerRes.hits
                     .filter((h) => matchesFilter(h.song))
-                    .slice(0, 30);
+                    .slice(0, 40);
                   hits = rawHits.map((h) => ({
                     id: h.song.id,
                     title: h.song.title,
@@ -1072,6 +1099,8 @@ function createHostChannel(
                     scale: h.song.scale,
                     firstLine: h.firstLine,
                     matchedLine: h.matchedLine,
+                    contextLines: h.contextLines,
+                    highlightTokens: h.highlightTokens,
                     isMine: userIds.has(h.song.id),
                     isFavorite: favIds.has(h.song.id),
                   }));
@@ -1084,6 +1113,7 @@ function createHostChannel(
                 payload: {
                   type: "SONG_SEARCH_RESULTS",
                   requestId: reqId,
+                  searchMs,
                   hits,
                 },
               });

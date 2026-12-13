@@ -252,6 +252,7 @@ export interface RemoteCommandPayload {
 export interface RemoteSongSearchResultsPayload {
   type: "SONG_SEARCH_RESULTS";
   requestId: string;
+  searchMs?: number;
   hits: Array<{
     id: number;
     title: string;
@@ -260,6 +261,8 @@ export interface RemoteSongSearchResultsPayload {
     scale: string;
     firstLine?: string;
     matchedLine?: string;
+    contextLines?: Array<{ text: string; isMatch: boolean }>;
+    highlightTokens?: string[];
     isMine?: boolean;
     isFavorite?: boolean;
   }>;
