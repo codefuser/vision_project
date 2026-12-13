@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { Search, Music, ArrowLeft, ChevronRight, SkipBack, SkipForward, Loader2, Sparkles, Star } from "lucide-react";
 import { useRemoteClient } from "../remote-client.store";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -82,9 +82,13 @@ export function MobileSongTab() {
   }, [debouncedQuery, filter, listRefreshKey, requestSongSearch]);
 
   const [activeSong, setActiveSong] = useState<RemoteSong | null>(null);
+  // Tracks the last host-pushed song ID that was auto-opened (or explicitly backed out of)
+  // so subsequent STATE_SYNC packets don't force the user back into a song after pressing Back.
+  const lastAutoOpenedSongIdRef = useRef<number | null>(null);
 
   const openSongView = useCallback(
     (song: RemoteSong) => {
+      lastAutoOpenedSongIdRef.current = song.id;
       setActiveSong(song);
       setSelectedSongId(song.id);
       if (currentLive?.type === "song_slide" && currentLive.metadata?.songId === song.id) {
@@ -101,30 +105,24 @@ export function MobileSongTab() {
     [currentLive, filter, query, setSelectedSongId],
   );
 
-  // When the host pushes selectedSongData (laptop selected a song), auto-open its slide view
+  // Auto-open slide view only when the host switches to a different song ID
   useEffect(() => {
-    if (!selectedSongData) return;
-    // Only auto-open if we're not already viewing this song
-    setActiveSong((prev) => {
-      if (prev && prev.id === selectedSongData.id) return prev;
-      return {
-        id: selectedSongData.id,
-        title: selectedSongData.title,
-        slides: selectedSongData.slides,
-        scale: selectedSongData.scale,
-      };
+    if (!selectedSongData) {
+      lastAutoOpenedSongIdRef.current = null;
+      return;
+    }
+    if (selectedSongData.id === lastAutoOpenedSongIdRef.current) return;
+    lastAutoOpenedSongIdRef.current = selectedSongData.id;
+    setActiveSong({
+      id: selectedSongData.id,
+      title: selectedSongData.title,
+      slides: selectedSongData.slides,
+      scale: selectedSongData.scale,
     });
   }, [selectedSongData]);
 
-  // Synchronized selected song from local list or host-pushed data
-  const selectedSong = useMemo(() => {
-    if (activeSong) return activeSong;
-    if (selectedSongData && selectedSongId === selectedSongData.id) {
-      return selectedSongData as RemoteSong;
-    }
-    if (!selectedSongId) return null;
-    return songs.find((s) => s.id === selectedSongId) ?? null;
-  }, [activeSong, songs, selectedSongId, selectedSongData]);
+  // Slide view is driven strictly by activeSong so pressing Back always returns to search
+  const selectedSong = activeSong;
 
   // Context song from laptop (either currently live song or laptop selected song)
   const contextSong = useMemo(() => {
@@ -188,6 +186,9 @@ export function MobileSongTab() {
           <button
             type="button"
             onClick={() => {
+              if (selectedSong) {
+                lastAutoOpenedSongIdRef.current = selectedSong.id;
+              }
               setActiveSong(null);
               setSelectedSongId(null);
               setListRefreshKey((k) => k + 1);
