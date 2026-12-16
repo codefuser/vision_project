@@ -28,7 +28,7 @@ export function MobileTextTab() {
         itemId: `live-${Date.now()}`,
         slideIndex: 0,
         totalSlides: 1,
-        title: title.trim() || "Announcement",
+        title: title.trim(),
         text: textToProject,
       },
     });

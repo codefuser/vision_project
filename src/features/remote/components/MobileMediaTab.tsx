@@ -169,33 +169,35 @@ export function MobileMediaTab() {
                     : "border-border/80 hover:border-primary/40 hover:bg-card/90",
                 )}
               >
-                {/* Image Preview Container (16:9 aspect ratio) */}
+                {/* Image Preview Container (16:9 aspect ratio, padding-top lock prevents flex collapse on mobile) */}
                 <div
-                  className="relative w-full bg-slate-950 flex items-center justify-center overflow-hidden"
-                  style={{ aspectRatio: "16 / 9" }}
+                  className="relative w-full shrink-0 bg-slate-950 overflow-hidden"
+                  style={{ paddingTop: "56.25%" }}
                 >
-                  {hasPreview ? (
-                    <img
-                      src={thumbSrc}
-                      alt={item.name}
-                      onError={() => handleImageError(item.id)}
-                      className="w-full h-full object-contain transition duration-200"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1.5 p-2">
-                      <div className="w-8 h-8 rounded-lg bg-background/60 flex items-center justify-center">
-                        {item.type === "video" ? (
-                          <Video className="w-4 h-4 text-primary" />
-                        ) : (
-                          <ImageIcon className="w-4 h-4 text-primary" />
-                        )}
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    {hasPreview ? (
+                      <img
+                        src={thumbSrc}
+                        alt={item.name}
+                        onError={() => handleImageError(item.id)}
+                        className="w-full h-full object-contain transition duration-200"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1.5 p-2">
+                        <div className="w-8 h-8 rounded-lg bg-background/60 flex items-center justify-center">
+                          {item.type === "video" ? (
+                            <Video className="w-4 h-4 text-primary" />
+                          ) : (
+                            <ImageIcon className="w-4 h-4 text-primary" />
+                          )}
+                        </div>
+                        <span className="text-[9px] uppercase font-mono tracking-wider opacity-60">
+                          {item.type}
+                        </span>
                       </div>
-                      <span className="text-[9px] uppercase font-mono tracking-wider opacity-60">
-                        {item.type}
-                      </span>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* Type Badge on Top-Right */}
                   <div className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-xs text-[9px] font-mono font-bold text-white uppercase tracking-wider">
@@ -212,7 +214,7 @@ export function MobileMediaTab() {
                 </div>
 
                 {/* Card Info Footer */}
-                <div className="p-2.5 space-y-1 bg-card">
+                <div className="p-2.5 space-y-1 bg-card shrink-0">
                   <span className="font-semibold text-xs text-foreground line-clamp-1 leading-tight block">
                     {item.name}
                   </span>

@@ -48,7 +48,7 @@ export const useTextItems = create<TextStore>()(
           items: [
             {
               id,
-              title: init?.title?.trim() || "Untitled",
+              title: init?.title?.trim() ?? "",
               content: init?.content ?? "",
               collection: init?.collection ?? null,
               favorite: false,

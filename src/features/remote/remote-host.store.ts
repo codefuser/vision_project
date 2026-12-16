@@ -171,7 +171,10 @@ async function getThumbnailBase64(
   if (thumbDataCache.has(key)) return thumbDataCache.get(key);
 
   try {
-    const rec = await db().blobs.get(key);
+    let rec = await db().blobs.get(key);
+    if (!rec?.blob && fallbackBlobId && fallbackBlobId !== key) {
+      rec = await db().blobs.get(fallbackBlobId);
+    }
     if (!rec?.blob) return undefined;
 
     // Small existing thumbnail blob (<= 22KB image)
@@ -1090,7 +1093,7 @@ function createHostChannel(
                   searchMs = workerRes.searchMs;
                   const rawHits = workerRes.hits
                     .filter((h) => matchesFilter(h.song))
-                    .slice(0, 40);
+                    .slice(0, 30);
                   hits = rawHits.map((h) => ({
                     id: h.song.id,
                     title: h.song.title,

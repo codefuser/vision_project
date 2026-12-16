@@ -362,6 +362,9 @@ export function MobileSongTab() {
             value={query}
             onChange={(e) => setSearchQuery("song", e.target.value)}
             placeholder="Search Tamil songs, Tanglish or lyrics..."
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
             className="w-full h-10 pl-9 pr-9 text-sm rounded-xl border border-input bg-background placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition"
           />
           {loading ? (

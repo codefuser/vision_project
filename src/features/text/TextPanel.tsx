@@ -191,7 +191,7 @@ export function TextPanel() {
       return;
     }
     const t = setTimeout(() => {
-      update(selected.id, { title: draftTitle.trim() || "Untitled", content: draftContent });
+      update(selected.id, { title: draftTitle.trim(), content: draftContent });
       setSavedAt(Date.now());
       setSavingPending(false);
     }, 2000);
@@ -214,7 +214,7 @@ export function TextPanel() {
   const slides = useMemo(() => splitTextSlides(draftContent), [draftContent]);
 
   const handleNew = () => {
-    const id = create({ title: "Untitled", content: "" });
+    const id = create({ title: "", content: "" });
     setSelectedId(id);
   };
   const handleStarter = (sample: { title: string; content: string }) => {
@@ -235,16 +235,17 @@ export function TextPanel() {
     if (!selected) return;
     const text = slides[i];
     if (!text) return;
+    const cleanTitle = draftTitle.trim();
     projectTextSlide({
       itemId: selected.id,
       slideIndex: i,
       totalSlides: slides.length,
-      title: selected.title,
+      title: cleanTitle,
       text,
     });
     setActiveSlide(i);
     pushRecent(selected.id, i);
-    toast.success(`${selected.title} · slide ${i + 1}`);
+    toast.success(`${cleanTitle || "Text"} · slide ${i + 1}`);
   };
   const projectAll = async () => {
     if (!selected || slides.length === 0) return;
@@ -442,10 +443,10 @@ export function TextPanel() {
                         <span
                           className={cn(
                             "truncate text-[13px] font-semibold",
-                            isSel ? "text-primary" : "text-foreground",
+                            isSel ? "text-primary" : it.title ? "text-foreground" : "text-muted-foreground italic",
                           )}
                         >
-                          {it.title}
+                          {it.title || "Untitled"}
                         </span>
                         {it.favorite && (
                           <Star className="h-3 w-3 shrink-0 fill-amber-500 text-amber-500" />
@@ -714,7 +715,7 @@ export function TextPanel() {
       <ConfirmDialog
         open={!!deleteTarget}
         title="Delete Text Item?"
-        description={`Are you sure you want to delete "${deleteTarget?.title}"?`}
+        description={`Are you sure you want to delete "${deleteTarget?.title || "Untitled"}"?`}
         confirmLabel="Delete"
         cancelLabel="Cancel"
         destructive={true}

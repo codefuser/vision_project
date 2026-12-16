@@ -396,7 +396,7 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
           pendingSongRequests.delete(requestId);
           resolve({ hits: [], timedOut: true });
         }
-      }, 2200);
+      }, 6000);
       void get().sendCommand({ action: "SEARCH_SONGS", query: q, filter, requestId });
     });
 
