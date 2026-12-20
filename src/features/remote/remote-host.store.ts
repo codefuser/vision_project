@@ -51,21 +51,28 @@ import {
 
 const CHANNEL_PREFIX = "vp_remote_";
 const HOST_SESSION_KEY = "vp_remote_host_session";
+const HOST_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 let latestEmittedContent: ProjectionContent | null = null;
 let isBroadcastingThumbs = false;
+let isHostResubscribing = false;
+let isManualHostEnd = false;
 
 function persistHostSession(session: RemoteSession | null, tokens: Set<string>) {
   if (typeof window === "undefined") return;
   try {
     if (!session) {
+      localStorage.removeItem(HOST_SESSION_KEY);
       sessionStorage.removeItem(HOST_SESSION_KEY);
       return;
     }
-    sessionStorage.setItem(
-      HOST_SESSION_KEY,
-      JSON.stringify({ session, tokens: Array.from(tokens) }),
-    );
+    const payload = JSON.stringify({
+      session,
+      tokens: Array.from(tokens),
+      savedAt: Date.now(),
+    });
+    localStorage.setItem(HOST_SESSION_KEY, payload);
+    sessionStorage.setItem(HOST_SESSION_KEY, payload);
   } catch {
     // Ignore storage errors
   }
@@ -74,9 +81,15 @@ function persistHostSession(session: RemoteSession | null, tokens: Set<string>) 
 function readPersistedHostSession(): { session: RemoteSession; tokens: string[] } | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = sessionStorage.getItem(HOST_SESSION_KEY);
+    const raw =
+      localStorage.getItem(HOST_SESSION_KEY) ?? sessionStorage.getItem(HOST_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
+    if (parsed?.savedAt && Date.now() - Number(parsed.savedAt) > HOST_SESSION_TTL_MS) {
+      localStorage.removeItem(HOST_SESSION_KEY);
+      sessionStorage.removeItem(HOST_SESSION_KEY);
+      return null;
+    }
     if (parsed?.session?.sessionId && parsed?.session?.salt && parsed?.session?.passwordPlain) {
       return parsed;
     }
@@ -341,6 +354,7 @@ interface HostRemoteState {
   setDialogOpen: (open: boolean) => void;
   startSession: (customPassword?: string) => Promise<RemoteSession>;
   restoreHostSession: () => Promise<void>;
+  ensureHostChannelConnected: () => Promise<void>;
   updatePassword: (newPassword: string) => Promise<void>;
   endSession: () => Promise<void>;
   broadcastSyncState: () => Promise<void>;
@@ -361,9 +375,15 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
   setDialogOpen: (open) => set({ isDialogOpen: open }),
 
   startSession: async (customPassword?: string) => {
+    isManualHostEnd = false;
     const existing = get().session;
-    if (existing && get().channel) {
+    const existingCh = get().channel as (RealtimeChannel & { state?: string }) | null;
+    if (existing && existingCh && existingCh.state === "joined") {
       return existing;
+    }
+    if (existing) {
+      await get().ensureHostChannelConnected();
+      return get().session || existing;
     }
 
     const sessionId = generateRandomId("vp", 6).toLowerCase();
@@ -431,6 +451,7 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
     if (get().session && get().channel) return;
     const saved = readPersistedHostSession();
     if (!saved) return;
+    isManualHostEnd = false;
     const tokens = new Set<string>(saved.tokens || []);
     const channel = createHostChannel(saved.session, get, set);
     loadSongs()
@@ -439,6 +460,55 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
     loadBible("ta").catch(() => {});
     loadBible("en").catch(() => {});
     set({ session: saved.session, channel, tokens });
+  },
+
+  ensureHostChannelConnected: async () => {
+    if (isManualHostEnd || isHostResubscribing) return;
+    const cur = get();
+    if (!cur.session) return;
+    const ch = cur.channel as (RealtimeChannel & { state?: string }) | null;
+    if (ch && (ch.state === "joined" || ch.state === "joining")) return;
+
+    isHostResubscribing = true;
+    try {
+      const targetSessionId = cur.session.sessionId;
+      closeAllHostPeers();
+      if (ch) {
+        try {
+          await supabase.removeChannel(ch);
+        } catch {
+          // Ignore
+        }
+      }
+      for (const stale of supabase.getChannels()) {
+        if (stale.topic.includes(CHANNEL_PREFIX)) {
+          try {
+            await supabase.removeChannel(stale);
+          } catch {
+            // Ignore
+          }
+        }
+      }
+
+      const latest = get();
+      if (isManualHostEnd || !latest.session || latest.session.sessionId !== targetSessionId) {
+        return;
+      }
+
+      let resolveSubscribed: (() => void) | null = null;
+      const subscribedPromise = new Promise<void>((resolve) => {
+        resolveSubscribed = resolve;
+        setTimeout(resolve, 2500);
+      });
+      const nextChannel = createHostChannel(latest.session, get, set, () => {
+        resolveSubscribed?.();
+        resolveSubscribed = null;
+      });
+      set({ channel: nextChannel });
+      await subscribedPromise;
+    } finally {
+      isHostResubscribing = false;
+    }
   },
 
   updatePassword: async (newPassword: string) => {
@@ -463,6 +533,7 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
   },
 
   endSession: async () => {
+    isManualHostEnd = true;
     const ch = get().channel;
     closeAllHostPeers();
     lastBroadcastVerseChapterKey = "";
@@ -919,10 +990,6 @@ function createHostChannel(
               });
             }
             logger.info(`AUTH_RESPONSE broadcast status: ${sendRes}`);
-
-            setTimeout(() => {
-              void broadcastMediaThumbnails();
-            }, 250);
           } catch (sendErr) {
             logger.error("Failed to send AUTH_RESPONSE", sendErr);
           }
@@ -1002,9 +1069,6 @@ function createHostChannel(
               syncState,
             },
           });
-          setTimeout(() => {
-            void broadcastMediaThumbnails();
-          }, 250);
         } catch (err) {
           logger.error("Failed to send AUTH_RESUME response", err);
         }
@@ -1024,6 +1088,16 @@ function createHostChannel(
             iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
           });
           hostPeers.set(clientId, { pc });
+          pc.oniceconnectionstatechange = () => {
+            if (pc.iceConnectionState === "failed" || pc.iceConnectionState === "closed") {
+              const curPeer = hostPeers.get(clientId);
+              if (curPeer?.pc === pc) {
+                try { curPeer.dc?.close(); } catch {}
+                try { pc.close(); } catch {}
+                hostPeers.delete(clientId);
+              }
+            }
+          };
           pc.onicecandidate = (ev) => {
             if (ev.candidate) {
               void channel.send({
@@ -1719,16 +1793,16 @@ function createHostChannel(
     logger.info(`Host remote channel [${channelName}] status: ${status}`);
     if (status === "SUBSCRIBED") {
       onSubscribed?.();
-    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+      if (isManualHostEnd) return;
       const cur = get();
       if (cur.session?.sessionId === sessionId && cur.channel === channel) {
         setTimeout(() => {
+          if (isManualHostEnd) return;
           const latest = get();
           if (latest.session?.sessionId === sessionId && latest.channel === channel) {
             logger.info(`Re-subscribing host remote channel [${channelName}] after ${status}`);
-            const nextChannel = createHostChannel(latest.session, get, set);
-            set({ channel: nextChannel });
-            void supabase.removeChannel(channel).catch(() => {});
+            void get().ensureHostChannelConnected();
           }
         }, 1500);
       }
@@ -1832,5 +1906,13 @@ if (typeof window !== "undefined") {
 
   if (!window.location.pathname.startsWith("/remote") && !window.location.pathname.startsWith("/live")) {
     void useHostRemote.getState().restoreHostSession();
+    const checkHostConnection = () => {
+      void useHostRemote.getState().ensureHostChannelConnected();
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkHostConnection();
+    });
+    window.addEventListener("online", checkHostConnection);
+    setInterval(checkHostConnection, 25000);
   }
 }

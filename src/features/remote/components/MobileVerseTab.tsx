@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { Search, BookOpen, Loader2, X, ChevronRight, ChevronLeft, Hash, Clock } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { BIBLE_BOOKS, type BibleBookMeta } from "@/lib/bible/books";
 import { parseReference } from "@/lib/bible/search";
 import type { BibleLang } from "@/lib/bible/loader";
@@ -20,15 +21,26 @@ export function MobileVerseTab() {
   const {
     sendCommand,
     currentLive,
-    searchQuery,
+    verseSearchQuery,
     setSearchQuery,
     requestVerseSearch,
     requestChapterVerses,
     selectedVerseData,
     recentVerses,
-  } = useRemoteClient();
+  } = useRemoteClient(
+    useShallow((s) => ({
+      sendCommand: s.sendCommand,
+      currentLive: s.currentLive,
+      verseSearchQuery: s.searchQuery.verse,
+      setSearchQuery: s.setSearchQuery,
+      requestVerseSearch: s.requestVerseSearch,
+      requestChapterVerses: s.requestChapterVerses,
+      selectedVerseData: s.selectedVerseData,
+      recentVerses: s.recentVerses,
+    })),
+  );
 
-  const query = searchQuery.verse || "";
+  const query = verseSearchQuery || "";
   const [lang, setLang] = useState<BibleLang>("ta");
   const [loading, setLoading] = useState(false);
   // Default book John (index 42)
@@ -267,7 +279,7 @@ export function MobileVerseTab() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* Search & Navigation Control Header */}
-      <div className="p-3 border-b border-border/80 space-y-2 bg-card/60 backdrop-blur-md shrink-0">
+      <div className="p-3 border-b border-border/80 space-y-2 bg-card shrink-0">
         {/* Search Bar */}
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
@@ -506,7 +518,7 @@ export function MobileVerseTab() {
 
                   {isLive ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                       LIVE
                     </span>
                   ) : (
@@ -527,7 +539,7 @@ export function MobileVerseTab() {
 
       {/* Book Picker Modal / Sheet */}
       {showBookPicker && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex flex-col justify-end animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-black/75 flex flex-col justify-end">
           <div className="bg-card border-t border-border rounded-t-2xl max-h-[85vh] flex flex-col p-4 space-y-3 animate-in slide-in-from-bottom-6 duration-200">
             <div className="flex items-center justify-between border-b border-border/80 pb-2">
               <span className="font-bold text-sm">Select Bible Book</span>
@@ -622,7 +634,7 @@ export function MobileVerseTab() {
 
       {/* Chapter Picker Modal / Sheet */}
       {showChapterPicker && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex flex-col justify-end animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-black/75 flex flex-col justify-end">
           <div className="bg-card border-t border-border rounded-t-2xl max-h-[75vh] flex flex-col p-4 space-y-3 animate-in slide-in-from-bottom-6 duration-200">
             <div className="flex items-center justify-between border-b border-border/80 pb-2">
               <div>
