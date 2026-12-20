@@ -72,8 +72,9 @@ export const getGreeting = createServerFn({ method: "POST" })
 VersoLyn relies on Supabase as its cloud backend:
 * **Client File**: `src/lib/supabase.ts`
 * **Configuration**:
-  * `VITE_SUPABASE_URL`: Supabase project URL (`https://opygyrrmtfvwwatxqhft.supabase.co`)
+  * `VITE_SUPABASE_URL`: Primary Supabase project URL (`.env`)
   * `VITE_SUPABASE_ANON_KEY`: Supabase anon/public key
+  * Optional `VITE_CATALOG_SUPABASE_URL` / `VITE_CATALOG_SUPABASE_ANON_KEY`: Override catalog project if datasets live in a separate Supabase project; otherwise `catalogSupabase` defaults to `supabase`.
 * **Core Responsibilities**:
   1. **Dataset Hosting**:
      * `songs`: Remote database of Tamil worship songs.

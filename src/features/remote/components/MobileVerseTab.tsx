@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { Search, BookOpen, Loader2, X, ChevronRight, Hash } from "lucide-react";
+import { Search, BookOpen, Loader2, X, ChevronRight, ChevronLeft, Hash, Clock } from "lucide-react";
 import { BIBLE_BOOKS, type BibleBookMeta } from "@/lib/bible/books";
 import { parseReference } from "@/lib/bible/search";
 import type { BibleLang } from "@/lib/bible/loader";
@@ -25,6 +25,7 @@ export function MobileVerseTab() {
     requestVerseSearch,
     requestChapterVerses,
     selectedVerseData,
+    recentVerses,
   } = useRemoteClient();
 
   const query = searchQuery.verse || "";
@@ -37,6 +38,7 @@ export function MobileVerseTab() {
   const [searchResults, setSearchResults] = useState<VerseItem[]>([]);
   const [showBookPicker, setShowBookPicker] = useState(false);
   const [showChapterPicker, setShowChapterPicker] = useState(false);
+  const [showRecentMode, setShowRecentMode] = useState(false);
   const [activeTestament, setActiveTestament] = useState<"OT" | "NT">("NT");
   const [bookFilterQuery, setBookFilterQuery] = useState("");
   const [optimisticLiveVerse, setOptimisticLiveVerse] = useState<{
@@ -60,7 +62,7 @@ export function MobileVerseTab() {
     }
   }, [currentLive, optimisticLiveVerse]);
 
-  const debouncedQuery = useDebounce(query, 150);
+  const debouncedQuery = useDebounce(query, 120);
 
   // Auto-navigate to the book+chapter when laptop projects a verse
   // This ensures the phone mirrors the laptop without the user having to search
@@ -192,6 +194,21 @@ export function MobileVerseTab() {
     };
   }, [debouncedQuery, lang, requestVerseSearch, requestChapterVerses]);
 
+  // Low-priority prefetch of adjacent chapters so chapter navigation is instant
+  useEffect(() => {
+    if (debouncedQuery.trim()) return;
+    const maxCh = activeBook.chapters ?? 1;
+    const timer = setTimeout(() => {
+      if (activeChapter < maxCh) {
+        void requestChapterVerses(activeBook.index, activeChapter + 1, lang).catch(() => {});
+      }
+      if (activeChapter > 1) {
+        void requestChapterVerses(activeBook.index, activeChapter - 1, lang).catch(() => {});
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [activeBook.index, activeBook.chapters, activeChapter, lang, debouncedQuery, requestChapterVerses]);
+
   // Current display list
   const results: VerseItem[] = useMemo(() => {
     const q = debouncedQuery.trim();
@@ -282,7 +299,10 @@ export function MobileVerseTab() {
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => setShowBookPicker(true)}
+              onClick={() => {
+                setShowRecentMode(false);
+                setShowBookPicker(true);
+              }}
               className="h-8.5 px-2.5 rounded-lg border border-border bg-secondary/80 hover:bg-secondary text-secondary-foreground text-xs font-semibold flex items-center gap-1.5 min-w-0 max-w-[130px] truncate cursor-pointer transition active:scale-95"
             >
               <BookOpen className="w-3.5 h-3.5 text-primary shrink-0" />
@@ -292,14 +312,60 @@ export function MobileVerseTab() {
             </button>
 
             {!query && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={activeChapter <= 1}
+                  onClick={() => {
+                    setShowRecentMode(false);
+                    setActiveChapter((c) => Math.max(1, c - 1));
+                  }}
+                  className="h-8.5 w-7 rounded-lg border border-border bg-secondary/80 hover:bg-secondary text-secondary-foreground flex items-center justify-center disabled:opacity-35 cursor-pointer transition active:scale-95"
+                  title="Previous chapter"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRecentMode(false);
+                    setShowChapterPicker(true);
+                  }}
+                  className="h-8.5 px-2 rounded-lg border border-border bg-secondary/80 hover:bg-secondary text-secondary-foreground text-xs font-semibold flex items-center gap-1 cursor-pointer transition active:scale-95 shrink-0"
+                  title="Select chapter"
+                >
+                  <Hash className="w-3 h-3 text-primary" />
+                  <span>{activeChapter}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={activeChapter >= activeBook.chapters}
+                  onClick={() => {
+                    setShowRecentMode(false);
+                    setActiveChapter((c) => Math.min(activeBook.chapters, c + 1));
+                  }}
+                  className="h-8.5 w-7 rounded-lg border border-border bg-secondary/80 hover:bg-secondary text-secondary-foreground flex items-center justify-center disabled:opacity-35 cursor-pointer transition active:scale-95"
+                  title="Next chapter"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {!query && recentVerses.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowChapterPicker(true)}
-                className="h-8.5 px-2.5 rounded-lg border border-border bg-secondary/80 hover:bg-secondary text-secondary-foreground text-xs font-semibold flex items-center gap-1 cursor-pointer transition active:scale-95 shrink-0"
-                title="Select chapter"
+                onClick={() => setShowRecentMode((v) => !v)}
+                className={cn(
+                  "h-8.5 px-2 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer transition active:scale-95 shrink-0",
+                  showRecentMode
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "border-border bg-secondary/80 text-secondary-foreground hover:bg-secondary",
+                )}
+                title="Recent verses"
               >
-                <Hash className="w-3 h-3 text-primary" />
-                <span>Ch. {activeChapter}</span>
+                <Clock className="w-3 h-3" />
+                <span>{recentVerses.length}</span>
               </button>
             )}
           </div>
@@ -334,9 +400,59 @@ export function MobileVerseTab() {
         </div>
       </div>
 
-      {/* Verses List */}
+      {/* Verses List (or Recent Verses when toggled) */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5 pb-28">
-        {loading && !results.length ? (
+        {!query && showRecentMode ? (
+          recentVerses.length === 0 ? (
+            <div className="py-16 text-center text-muted-foreground space-y-2">
+              <Clock className="w-8 h-8 mx-auto opacity-30" />
+              <p className="font-semibold text-sm text-foreground">No recent verses yet</p>
+            </div>
+          ) : (
+            recentVerses.map((rv) => {
+              const bMeta = BIBLE_BOOKS[rv.book];
+              const bookNameLocal = bMeta ? (lang === "ta" ? bMeta.nameTa : bMeta.name) : rv.ref;
+              const hit: VerseItem = {
+                book: rv.book,
+                bookName: bMeta?.name || rv.ref,
+                bookNameLocal,
+                chapter: rv.chapter,
+                verse: rv.verse,
+                text: rv.text,
+              };
+              const isLive =
+                currentLive?.type === "bible_verse" &&
+                currentLive.metadata?.book === rv.book &&
+                currentLive.metadata?.chapter === rv.chapter &&
+                currentLive.metadata?.verse === rv.verse;
+
+              return (
+                <div
+                  key={`${rv.book}:${rv.chapter}:${rv.verse}`}
+                  onClick={() => handleProject(hit)}
+                  className={cn(
+                    "p-3.5 rounded-xl border transition cursor-pointer active:scale-[0.98] select-none text-left",
+                    isLive
+                      ? "bg-primary/10 border-primary shadow-sm ring-2 ring-primary/40"
+                      : "bg-card border-border/80 hover:border-primary/50",
+                  )}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[11px] font-bold text-primary font-mono bg-primary/10 px-2 py-0.5 rounded-md">
+                      {bookNameLocal} {rv.chapter}:{rv.verse}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {isLive ? "LIVE" : "Tap to Project"}
+                    </span>
+                  </div>
+                  <p className="text-sm font-medium text-foreground/90 leading-relaxed">
+                    {rv.text}
+                  </p>
+                </div>
+              );
+            })
+          )
+        ) : loading && !results.length ? (
           <div className="py-16 text-center space-y-2">
             <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto" />
             <p className="text-xs text-muted-foreground">Loading passage scriptures...</p>
@@ -361,12 +477,12 @@ export function MobileVerseTab() {
 
             const isHostLiveMatch =
               currentLive?.type === "bible_verse" &&
-              ((currentLive.metadata?.book === hit.book &&
-                currentLive.metadata?.chapter === hit.chapter &&
-                currentLive.metadata?.verse === hit.verse) ||
-                currentLive.title.includes(`${hit.bookNameLocal} ${hit.chapter}:${hit.verse}`) ||
-                currentLive.title.includes(`${hit.bookName} ${hit.chapter}:${hit.verse}`) ||
-                currentLive.title.includes(`${hit.chapter}:${hit.verse}`));
+              (currentLive.metadata?.book != null
+                ? currentLive.metadata.book === hit.book &&
+                  currentLive.metadata.chapter === hit.chapter &&
+                  currentLive.metadata.verse === hit.verse
+                : currentLive.title === `${hit.bookNameLocal} ${hit.chapter}:${hit.verse}` ||
+                  currentLive.title === `${hit.bookName} ${hit.chapter}:${hit.verse}`);
 
             const isLive = isOptimisticMatch || (!optimisticLiveVerse && isHostLiveMatch);
 

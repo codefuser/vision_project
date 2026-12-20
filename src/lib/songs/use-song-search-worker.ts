@@ -5,6 +5,9 @@ import { searchSongs, buildSearchIndex, type SongHit } from "./search";
 
 let globalWorker: Worker | null = null;
 let queryCounter = 0;
+let isGlobalIndexed = false;
+let globalIndexedFingerprint = "";
+let workerListenerAttached = false;
 
 function getSearchWorker(): Worker | null {
   if (typeof window === "undefined") return null;
@@ -13,11 +16,88 @@ function getSearchWorker(): Worker | null {
       globalWorker = new Worker(new URL("./song-search.worker.ts", import.meta.url), {
         type: "module",
       });
+      if (!workerListenerAttached) {
+        workerListenerAttached = true;
+        globalWorker.addEventListener("message", (e: MessageEvent) => {
+          if (e.data.type === "INDEXED_COMPLETE") {
+            isGlobalIndexed = true;
+          } else if (e.data.type === "INDEX_PROGRESS" && e.data.ready) {
+            isGlobalIndexed = true;
+          }
+        });
+      }
     } catch {
       globalWorker = null;
     }
   }
   return globalWorker;
+}
+
+/**
+ * Ensure the shared song search Web Worker is indexed for the given songs array.
+ * Safe to call outside React components (e.g. from Remote Host store).
+ */
+export function ensureSongWorkerIndexed(songs: Song[] | null): boolean {
+  if (!songs || !songs.length) return false;
+  const worker = getSearchWorker();
+  if (!worker) return false;
+  const fp = songFingerprint(songs);
+  if (fp !== globalIndexedFingerprint) {
+    isGlobalIndexed = false;
+    globalIndexedFingerprint = fp;
+    worker.postMessage({ type: "INDEX_ALL", payload: { songs } });
+  }
+  return isGlobalIndexed;
+}
+
+/**
+ * Run song search on the shared Web Worker (same trigram + Tanglish + LRU engine as Laptop SongsPanel),
+ * falling back to synchronous main-thread search if the worker isn't ready yet.
+ */
+export async function searchSongsInWorker(
+  query: string,
+  songs: Song[],
+  limit = 60,
+): Promise<{ hits: SongHit[]; searchMs: number }> {
+  const q = query.trim();
+  if (!q || !songs.length) return { hits: [], searchMs: 0 };
+
+  ensureSongWorkerIndexed(songs);
+  const worker = getSearchWorker();
+  if (!worker || !isGlobalIndexed) {
+    const t0 = performance.now();
+    const hits = searchSongs(q, songs, limit);
+    return { hits, searchMs: performance.now() - t0 };
+  }
+
+  const queryId = ++queryCounter;
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    const timeout = setTimeout(() => {
+      worker.removeEventListener("message", handleResult);
+      const fallbackStart = performance.now();
+      resolve({ hits: searchSongs(q, songs, limit), searchMs: performance.now() - fallbackStart });
+    }, 1500);
+
+    const handleResult = (e: MessageEvent) => {
+      if (e.data.type === "SEARCH_RESULTS" && e.data.queryId === queryId) {
+        clearTimeout(timeout);
+        worker.removeEventListener("message", handleResult);
+        const hits: SongHit[] = e.data.hits.map((h: SongHitWorker) => ({
+          song: h.song,
+          score: h.score,
+          firstLine: h.firstLine,
+          matchedLine: h.matchedLine,
+          contextLines: h.contextLines,
+          highlightTokens: h.highlightTokens,
+        }));
+        resolve({ hits, searchMs: e.data.searchMs || performance.now() - t0 });
+      }
+    };
+
+    worker.addEventListener("message", handleResult);
+    worker.postMessage({ type: "SEARCH", queryId, payload: { query: q, limit } });
+  });
 }
 
 /**
@@ -45,8 +125,6 @@ export function removeWorkerSong(songId: number) {
     w.postMessage({ type: "REMOVE_SONG", payload: { songId } });
   }
 }
-
-let isGlobalIndexed = false;
 
 export function useSongSearchWorker(songs: Song[] | null) {
   const workerRef = useRef<Worker | null>(null);
@@ -77,18 +155,13 @@ export function useSongSearchWorker(songs: Song[] | null) {
     workerRef.current = worker;
     if (!worker) return;
 
-    isIndexedRef.current = false;
+    const alreadyIndexed = ensureSongWorkerIndexed(songs);
+    isIndexedRef.current = alreadyIndexed;
     indexedFingerprintRef.current = fingerprint;
-
-    worker.postMessage({
-      type: "INDEX_ALL",
-      payload: { songs },
-    });
 
     const handleMessage = (e: MessageEvent) => {
       if (e.data.type === "INDEXED_COMPLETE") {
         isIndexedRef.current = true;
-        isGlobalIndexed = true;
       } else if (e.data.type === "INDEX_PROGRESS" && e.data.ready) {
         isIndexedRef.current = true;
       }

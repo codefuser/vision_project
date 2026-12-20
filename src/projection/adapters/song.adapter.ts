@@ -49,7 +49,7 @@ export function projectSongSlide(input: ProjectSlideInput): ProjectionContent<So
     type: "song_slide",
     title: `${input.title} (slide ${input.slideIndex + 1})`,
     source: { module: "songs" },
-    metadata: { songId: input.songId, slideIndex: input.slideIndex },
+    metadata: { songId: input.songId, slideIndex: input.slideIndex, totalSlides: input.totalSlides },
     style: {
       background: style.background,
       color: style.color,

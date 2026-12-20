@@ -17,6 +17,38 @@ class HistoryBuffer {
   private listeners = new Set<(entries: readonly HistoryEntry[]) => void>();
 
   append(content: ProjectionContent): HistoryEntry {
+    const meta: Record<string, unknown> = { ...content.metadata };
+    if (content.type === "bible_verse" && meta.book !== undefined && meta.chapter !== undefined && meta.verse !== undefined) {
+      meta.verseData = { book: meta.book, chapter: meta.chapter, verse: meta.verse };
+    } else if (content.type === "song_slide") {
+      const body = content.body as { songId?: string; slideIndex?: number; lines?: string[] };
+      const songId = Number(meta.songId ?? body.songId);
+      const slideIndex = Number(meta.slideIndex ?? body.slideIndex ?? 0);
+      const totalSlides = Number(meta.totalSlides ?? 1);
+      const title = content.title.replace(/\s*\(slide\s*\d+\)$/i, "");
+      if (!Number.isNaN(songId)) {
+        meta.slideInput = {
+          songId,
+          slideIndex,
+          totalSlides,
+          title,
+          text: (body.lines || []).join("\n"),
+        };
+      }
+    } else if (content.type === "image" || content.type === "video") {
+      const body = content.body as { mediaId?: string };
+      meta.mediaId = body.mediaId ?? content.source.refId;
+    } else if (content.type === "live_text") {
+      const body = content.body as { text?: string };
+      meta.textInput = {
+        itemId: String(meta.itemId ?? content.id),
+        slideIndex: Number(meta.slideIndex ?? 0),
+        totalSlides: Number(meta.totalSlides ?? 1),
+        title: String(meta.title ?? content.title),
+        text: body.text ?? "",
+      };
+    }
+
     const entry: HistoryEntry = {
       id: uid(),
       contentId: content.id,
@@ -24,6 +56,7 @@ class HistoryBuffer {
       title: content.title,
       sourceModule: content.source.module,
       projectedAt: Date.now(),
+      metadata: meta,
     };
     // Collapse consecutive duplicates of the same logical item.
     const last = this.entries[0];

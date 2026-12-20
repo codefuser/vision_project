@@ -19,6 +19,8 @@ interface RecentStore {
   /** songId → total projection count (across all slides) */
   counts: Record<number, number>;
   push: (v: Omit<RecentSong, "at">) => void;
+  /** Bring an opened song to the top of recents without incrementing projection counts. */
+  touch: (v: Omit<RecentSong, "at">) => void;
   clear: () => void;
 }
 
@@ -36,6 +38,17 @@ export const useSongsRecent = create<RecentStore>()(
           return {
             items: [{ ...v, at: Date.now() }, ...filtered].slice(0, MAX),
             counts: { ...s.counts, [v.songId]: (s.counts[v.songId] ?? 0) + 1 },
+          };
+        }),
+      touch: (v) =>
+        set((s) => {
+          const existing = s.items.find((x) => x.songId === v.songId);
+          const rest = s.items.filter((x) => x.songId !== v.songId);
+          const nextItem: RecentSong = existing
+            ? { ...existing, at: Date.now() }
+            : { ...v, at: Date.now() };
+          return {
+            items: [nextItem, ...rest].slice(0, MAX),
           };
         }),
       clear: () => set({ items: [], counts: {} }),

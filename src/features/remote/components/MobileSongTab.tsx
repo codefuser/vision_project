@@ -1,14 +1,54 @@
-import { useEffect, useState, useMemo } from "react";
-import { Search, Music, ArrowLeft, ChevronRight, SkipBack, SkipForward, Loader2, Sparkles } from "lucide-react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { Search, Music, ArrowLeft, ChevronRight, SkipBack, SkipForward, Loader2, Sparkles, Star } from "lucide-react";
 import { useRemoteClient } from "../remote-client.store";
 import { useDebounce } from "@/hooks/useDebounce";
 import { cn } from "@/lib/utils";
+
+type RemoteSongFilter = "all" | "recent" | "mine" | "favorites";
 
 interface RemoteSong {
   id: number;
   title: string;
   slides: string[];
+  slideCount?: number;
   scale?: string;
+  firstLine?: string;
+  matchedLine?: string;
+  contextLines?: Array<{ text: string; isMatch: boolean }>;
+  highlightTokens?: string[];
+  isMine?: boolean;
+  isFavorite?: boolean;
+}
+
+function HighlightedText({
+  text,
+  highlightTokens = [],
+}: {
+  text: string;
+  highlightTokens?: string[];
+}) {
+  const validTokens = highlightTokens.filter((t) => t && t.trim().length >= 2);
+  if (!validTokens.length) return <>{text}</>;
+  try {
+    const escaped = validTokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const regex = new RegExp(`(${escaped.join("|")})`, "gi");
+    const parts = text.split(regex);
+    return (
+      <>
+        {parts.map((part, i) =>
+          i % 2 === 1 ? (
+            <mark key={i} className="bg-primary/25 text-primary font-bold px-0.5 rounded">
+              {part}
+            </mark>
+          ) : (
+            <span key={i}>{part}</span>
+          ),
+        )}
+      </>
+    );
+  } catch {
+    return <>{text}</>;
+  }
 }
 
 export function MobileSongTab() {
@@ -20,17 +60,23 @@ export function MobileSongTab() {
     selectedSongId,
     setSelectedSongId,
     selectedSongData,
+    remoteControlMode,
+    status,
     requestSongSearch,
+    requestSongSlides,
   } = useRemoteClient();
 
   const query = searchQuery.song || "";
+  const [filter, setFilter] = useState<RemoteSongFilter>("all");
   const [songs, setSongs] = useState<RemoteSong[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingSlides, setLoadingSlides] = useState(false);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [optimisticLiveSlide, setOptimisticLiveSlide] = useState<{
     songId: number;
     slideIndex: number;
   } | null>(null);
+  const [listRefreshKey, setListRefreshKey] = useState(0);
 
   // Clear optimistic override once currentLive catches up
   useEffect(() => {
@@ -46,17 +92,25 @@ export function MobileSongTab() {
     }
   }, [currentLive, optimisticLiveSlide]);
 
-  const debouncedQuery = useDebounce(query, 150);
+  const debouncedQuery = useDebounce(query, 120);
 
-  // Search or load initial song list on demand
+  // Search or load laptop-aligned initial list (Recent -> Mine -> Library)
   useEffect(() => {
+    if (status !== "connected") return;
     let active = true;
     const q = debouncedQuery.trim();
 
     async function performSearch() {
       setLoading(true);
       try {
-        const results = await requestSongSearch(q || "a");
+        let results = await requestSongSearch(q, filter);
+        // If initial browse returned empty while host is finishing startup, retry once shortly after
+        if (active && !q && filter === "all" && results.length === 0) {
+          await new Promise((r) => setTimeout(r, 900));
+          if (active) {
+            results = await requestSongSearch(q, filter);
+          }
+        }
         if (active) {
           setSongs(results as RemoteSong[]);
         }
@@ -71,34 +125,81 @@ export function MobileSongTab() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, requestSongSearch]);
+  }, [debouncedQuery, filter, listRefreshKey, requestSongSearch, status]);
+
+  // Prefetch slides for the top 3 recent/visible songs so tapping opens them instantly
+  useEffect(() => {
+    if (debouncedQuery.trim() || songs.length === 0) return;
+    const timer = setTimeout(() => {
+      for (const s of songs.slice(0, 3)) {
+        if (!s.slides || s.slides.length === 0) {
+          void requestSongSlides(s.id).catch(() => {});
+        }
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [debouncedQuery, songs, requestSongSlides]);
 
   const [activeSong, setActiveSong] = useState<RemoteSong | null>(null);
+  // Tracks the last host-pushed song ID that was auto-opened (or explicitly backed out of)
+  // so subsequent STATE_SYNC packets don't force the user back into a song after pressing Back.
+  const lastAutoOpenedSongIdRef = useRef<number | null>(null);
+  const lastUserSelectAtRef = useRef<number>(0);
 
-  // When the host pushes selectedSongData (laptop selected a song), auto-open its slide view
+  const openSongView = useCallback(
+    (song: RemoteSong) => {
+      lastAutoOpenedSongIdRef.current = song.id;
+      lastUserSelectAtRef.current = Date.now();
+      setActiveSong(song);
+      setSelectedSongId(song.id);
+      if (currentLive?.type === "song_slide" && currentLive.metadata?.songId === song.id) {
+        const liveIdx = Number(currentLive.metadata?.slideIndex ?? 0);
+        const total = song.slideCount ?? song.slides.length;
+        setActiveSlideIndex(Math.max(0, Math.min(liveIdx, Math.max(0, total - 1))));
+      } else {
+        setActiveSlideIndex(0);
+      }
+      // Optimistically bump opened song to top when browsing default/recent list
+      if (!query.trim() && (filter === "all" || filter === "recent")) {
+        setSongs((prev) => [song, ...prev.filter((s) => s.id !== song.id)]);
+      }
+      // Fetch full slides on demand when search list carried lightweight metadata
+      if (song.slides.length === 0) {
+        setLoadingSlides(true);
+        void requestSongSlides(song.id)
+          .then((full) => {
+            if (full && full.slides.length > 0) {
+              setActiveSong((prev) => (prev && prev.id === full.id ? { ...prev, ...full } : prev));
+            }
+          })
+          .finally(() => setLoadingSlides(false));
+      }
+    },
+    [currentLive, filter, query, requestSongSlides, setSelectedSongId],
+  );
+
+  // Auto-open slide view only in Sync ("full") mode when the host switches to a different song ID.
+  // In Solo mode, phone navigation stays independent from the laptop's selected song.
   useEffect(() => {
-    if (!selectedSongData) return;
-    // Only auto-open if we're not already viewing this song
-    setActiveSong((prev) => {
-      if (prev && prev.id === selectedSongData.id) return prev;
-      return {
-        id: selectedSongData.id,
-        title: selectedSongData.title,
-        slides: selectedSongData.slides,
-        scale: selectedSongData.scale,
-      };
-    });
-  }, [selectedSongData]);
-
-  // Synchronized selected song from local list or host-pushed data
-  const selectedSong = useMemo(() => {
-    if (activeSong) return activeSong;
-    if (selectedSongData && selectedSongId === selectedSongData.id) {
-      return selectedSongData as RemoteSong;
+    if (remoteControlMode !== "full") return;
+    if (!selectedSongData) {
+      lastAutoOpenedSongIdRef.current = null;
+      return;
     }
-    if (!selectedSongId) return null;
-    return songs.find((s) => s.id === selectedSongId) ?? null;
-  }, [activeSong, songs, selectedSongId, selectedSongData]);
+    if (selectedSongData.id === lastAutoOpenedSongIdRef.current) return;
+    // Ignore stale in-flight host syncs for 1.5s right after the user taps a song on the phone
+    if (Date.now() - lastUserSelectAtRef.current < 1500) return;
+    lastAutoOpenedSongIdRef.current = selectedSongData.id;
+    setActiveSong({
+      id: selectedSongData.id,
+      title: selectedSongData.title,
+      slides: selectedSongData.slides,
+      scale: selectedSongData.scale,
+    });
+  }, [selectedSongData, remoteControlMode]);
+
+  // Slide view is driven strictly by activeSong so pressing Back always returns to search
+  const selectedSong = activeSong;
 
   // Context song from laptop (either currently live song or laptop selected song)
   const contextSong = useMemo(() => {
@@ -162,8 +263,12 @@ export function MobileSongTab() {
           <button
             type="button"
             onClick={() => {
+              if (selectedSong) {
+                lastAutoOpenedSongIdRef.current = selectedSong.id;
+              }
               setActiveSong(null);
               setSelectedSongId(null);
+              setListRefreshKey((k) => k + 1);
             }}
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground font-semibold py-1.5 px-3 rounded-lg bg-muted/70 cursor-pointer active:scale-95 transition"
           >
@@ -181,7 +286,7 @@ export function MobileSongTab() {
                 </span>
               )}
               <span className="text-[10px] text-muted-foreground font-mono">
-                {selectedSong.slides.length} Slides
+                {selectedSong.slides.length || selectedSong.slideCount || 0} Slides
               </span>
             </div>
           </div>
@@ -189,7 +294,13 @@ export function MobileSongTab() {
 
         {/* Slides List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5 pb-28">
-          {selectedSong.slides.map((slideText, idx) => {
+          {loadingSlides && selectedSong.slides.length === 0 ? (
+            <div className="py-16 text-center space-y-2">
+              <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto" />
+              <p className="text-xs text-muted-foreground">Loading slides...</p>
+            </div>
+          ) : (
+            selectedSong.slides.map((slideText, idx) => {
             const isOptimisticMatch =
               optimisticLiveSlide !== null &&
               optimisticLiveSlide.songId === selectedSong.id &&
@@ -236,7 +347,8 @@ export function MobileSongTab() {
                 </p>
               </div>
             );
-          })}
+          })
+          )}
         </div>
 
         {/* Floating Quick Slide Navigation Bar */}
@@ -279,6 +391,9 @@ export function MobileSongTab() {
             value={query}
             onChange={(e) => setSearchQuery("song", e.target.value)}
             placeholder="Search Tamil songs, Tanglish or lyrics..."
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
             className="w-full h-10 pl-9 pr-9 text-sm rounded-xl border border-input bg-background placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition"
           />
           {loading ? (
@@ -295,9 +410,36 @@ export function MobileSongTab() {
             </button>
           ) : null}
         </div>
+        {/* Filter Pills (matches Laptop SongsPanel filters) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none text-xs">
+          {(
+            [
+              { id: "all", label: "All Songs" },
+              { id: "recent", label: "Recent" },
+              { id: "mine", label: "Mine" },
+              { id: "favorites", label: "Favorites" },
+            ] as Array<{ id: RemoteSongFilter; label: string }>
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={cn(
+                "px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer shrink-0 active:scale-95",
+                filter === f.id
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-muted/70 text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
         <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
-          <span>{songs.length} songs available</span>
-          <span className="font-medium">Tap song to view slides</span>
+          <span>{songs.length} songs</span>
+          <span className="font-medium">
+            {query.trim() ? "Tap song to open slides" : "Last opened & recent first"}
+          </span>
         </div>
       </div>
 
@@ -306,10 +448,7 @@ export function MobileSongTab() {
         {/* Current Song on Laptop Context Banner */}
         {contextSong && !query && (
           <div
-            onClick={() => {
-              setActiveSong(contextSong);
-              setSelectedSongId(contextSong.id);
-            }}
+            onClick={() => openSongView(contextSong)}
             className="p-3.5 rounded-2xl bg-primary/10 border border-primary/30 flex items-center justify-between cursor-pointer active:scale-[0.98] transition mb-3 shadow-xs"
           >
             <div className="min-w-0 flex-1 mr-2">
@@ -345,15 +484,14 @@ export function MobileSongTab() {
             const isLive =
               (optimisticLiveSlide !== null && optimisticLiveSlide.songId === song.id) ||
               (currentLive?.type === "song_slide" &&
-                (currentLive.metadata?.songId === song.id || currentLive.title.includes(song.title)));
+                (currentLive.metadata?.songId != null
+                  ? currentLive.metadata.songId === song.id
+                  : currentLive.title === song.title));
 
             return (
               <div
                 key={song.id}
-                onClick={() => {
-                  setActiveSong(song);
-                  setSelectedSongId(song.id);
-                }}
+                onClick={() => openSongView(song)}
                 className={cn(
                   "p-3.5 rounded-2xl border transition cursor-pointer active:scale-[0.98] flex items-center justify-between gap-2 text-left",
                   isLive
@@ -363,7 +501,20 @@ export function MobileSongTab() {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 mb-1">
-                    <p className="text-xs font-bold text-foreground truncate">{song.title}</p>
+                    <p className="text-xs font-bold text-foreground truncate">
+                      <HighlightedText
+                        text={song.title || song.firstLine || ""}
+                        highlightTokens={song.highlightTokens}
+                      />
+                    </p>
+                    {song.isMine && (
+                      <span className="rounded bg-primary/15 px-1.5 py-0.2 text-[9px] font-semibold text-primary shrink-0">
+                        Mine
+                      </span>
+                    )}
+                    {song.isFavorite && (
+                      <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
+                    )}
                     {isLive && (
                       <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded-full border border-emerald-500/30 shrink-0">
                         <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
@@ -371,13 +522,42 @@ export function MobileSongTab() {
                       </span>
                     )}
                   </div>
+                  {song.contextLines && song.contextLines.length > 0 ? (
+                    <div className="mt-1 mb-1.5 space-y-0.5 border-l-2 border-primary/30 pl-2">
+                      {song.contextLines.map((line, idx) => (
+                        <div
+                          key={idx}
+                          className={cn(
+                            "truncate text-[11px]",
+                            line.isMatch
+                              ? "text-foreground/95 font-medium"
+                              : "text-muted-foreground/75",
+                          )}
+                        >
+                          <HighlightedText
+                            text={line.text}
+                            highlightTokens={song.highlightTokens}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    (song.matchedLine || song.firstLine) && (
+                      <p className="text-[11px] text-muted-foreground/85 truncate mb-1">
+                        <HighlightedText
+                          text={song.matchedLine || song.firstLine || ""}
+                          highlightTokens={song.highlightTokens}
+                        />
+                      </p>
+                    )
+                  )}
                   <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
                     {song.scale && (
                       <span className="font-mono bg-muted/80 px-1.5 py-0.2 rounded font-medium">
                         {song.scale}
                       </span>
                     )}
-                    <span>{song.slides.length} slides</span>
+                    <span>{song.slideCount ?? song.slides.length} slides</span>
                   </div>
                 </div>
 

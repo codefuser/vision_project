@@ -11,7 +11,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useBibleStore, type DisplayMode } from "@/lib/bible/store";
-import { getBible, type BibleLang } from "@/lib/bible/loader";
+import {
+  getBible,
+  ensureChapterLoaded,
+  subscribeBibleProgress,
+  type BibleLang,
+} from "@/lib/bible/loader";
 import { search, parseReference, getChapterVerses, type VerseHit } from "@/lib/bible/search";
 import { BIBLE_BOOKS } from "@/lib/bible/books";
 import { projectVerse } from "@/projection/adapters/bible.adapter";
@@ -33,6 +38,21 @@ interface DisplayHit {
 
 function favKey(book: number, chapter: number, verse: number) {
   return `${book}:${chapter}:${verse}`;
+}
+
+function matchesExactVerseRef(projected: string | null, ref: string): boolean {
+  if (!projected || !ref) return false;
+  if (projected === ref) return true;
+  let idx = projected.indexOf(ref);
+  while (idx !== -1) {
+    const prev = idx > 0 ? projected[idx - 1] : "";
+    const next = projected[idx + ref.length] ?? "";
+    const prevOk = !prev || !/[A-Za-z0-9\u0B80-\u0BFF]/.test(prev);
+    const nextOk = !next || !/\d/.test(next);
+    if (prevOk && nextOk) return true;
+    idx = projected.indexOf(ref, idx + 1);
+  }
+  return false;
 }
 
 export function BiblePanel() {
@@ -78,6 +98,7 @@ export function BiblePanel() {
   const [activeIdx, setActiveIdx] = useState(() => (wsScrollPos ? 0 : 0));
   const [searchMs, setSearchMs] = useState<number | null>(null);
   const [chapterCtx, setChapterCtx] = useState<{ book: number; chapter: number } | null>(null);
+  const [dataRev, setDataRev] = useState(0);
   const [cols, setCols] = useState<number>(() => {
     if (typeof window !== "undefined") {
       const w = window.innerWidth;
@@ -132,6 +153,11 @@ export function BiblePanel() {
     if (displayMode === "both") void ensureBoth();
     else void ensureLoaded(displayMode);
   }, [displayMode, ensureBoth, ensureLoaded]);
+
+  // Re-run display query when background Bible streaming or on-demand chapter load completes.
+  useEffect(() => {
+    return subscribeBibleProgress(() => setDataRev((r) => r + 1));
+  }, []);
 
   // Auto-detect reference mode.
   useEffect(() => {
@@ -240,6 +266,11 @@ export function BiblePanel() {
         primaryHits = search(q, dataPrimary, primary, 80);
         setChapterCtx(null);
       }
+      if (ref && primaryHits.length === 0) {
+        const targetCh = ref.chapter ?? 1;
+        void ensureChapterLoaded(primary, ref.book.index, targetCh);
+        if (other) void ensureChapterLoaded(other, ref.book.index, targetCh);
+      }
     } else {
       // Verse text search — includes fuzzy/Tanglish via search().
       primaryHits = search(q, dataPrimary, primary, 200);
@@ -261,7 +292,7 @@ export function BiblePanel() {
       );
       if (idx >= 0) setActiveIdx(idx);
     }
-  }, [debouncedQuery, loaded, displayMode, lang, searchMode, recent]);
+  }, [debouncedQuery, loaded, displayMode, lang, searchMode, recent, dataRev]);
 
   // ───────── projection ─────────
   const project = (dh: DisplayHit) => {
@@ -708,7 +739,9 @@ export function BiblePanel() {
                         const refSecondary = pair
                           ? `${pair.bookNameLocal} ${pair.chapter}:${pair.verse}`
                           : null;
-                        const isProjected = (projectedRef ?? "").includes(refPrimary);
+                        const isProjected =
+                          matchesExactVerseRef(projectedRef, refPrimary) ||
+                          (refSecondary ? matchesExactVerseRef(projectedRef, refSecondary) : false);
                         const isActive = activeIdx === i;
 
                         return (

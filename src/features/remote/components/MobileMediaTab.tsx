@@ -1,11 +1,12 @@
 import { useState, useMemo, useEffect } from "react";
-import { Search, Image as ImageIcon, Video, Film, RefreshCw, Sparkles } from "lucide-react";
+import { Search, Image as ImageIcon, Video, Film, RefreshCw, Sparkles, Folder } from "lucide-react";
 import { useRemoteClient } from "../remote-client.store";
 import { cn } from "@/lib/utils";
 
 export function MobileMediaTab() {
   const {
     mediaList,
+    mediaFolders,
     mediaThumbnails,
     sendCommand,
     currentLive,
@@ -16,12 +17,18 @@ export function MobileMediaTab() {
 
   const query = searchQuery.media || "";
   const [filterType, setFilterType] = useState<"all" | "image" | "video">("all");
+  const [selectedFolderId, setSelectedFolderId] = useState<string>("all");
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
   const [optimisticLiveMediaId, setOptimisticLiveMediaId] = useState<string | null>(null);
 
+  const mediaCount = mediaList.length;
   useEffect(() => {
-    requestMediaThumbnails();
-  }, [requestMediaThumbnails]);
+    if (mediaCount === 0) return;
+    const { mediaList: list, mediaThumbnails: thumbs } = useRemoteClient.getState();
+    if (list.some((m) => !thumbs[m.id] && !m.thumbnailUrl)) {
+      requestMediaThumbnails();
+    }
+  }, [mediaCount, requestMediaThumbnails]);
 
   useEffect(() => {
     if (currentLive) {
@@ -33,13 +40,21 @@ export function MobileMediaTab() {
     }
   }, [currentLive]);
 
+  const activeFolders = useMemo(() => {
+    const usedIds = new Set(mediaList.map((m) => m.folderId).filter(Boolean) as string[]);
+    return mediaFolders.filter((f) => usedIds.has(f.id));
+  }, [mediaList, mediaFolders]);
+
   const filtered = useMemo(() => {
     return mediaList.filter((item) => {
       const matchesSearch = item.name.toLowerCase().includes(query.trim().toLowerCase());
       const matchesType = filterType === "all" || item.type === filterType;
-      return matchesSearch && matchesType;
+      const matchesFolder =
+        selectedFolderId === "all" ||
+        (selectedFolderId === "root" ? !item.folderId : item.folderId === selectedFolderId);
+      return matchesSearch && matchesType && matchesFolder;
     });
-  }, [mediaList, query, filterType]);
+  }, [mediaList, query, filterType, selectedFolderId]);
 
   const handleProject = (mediaId: string) => {
     setOptimisticLiveMediaId(mediaId);
@@ -115,7 +130,51 @@ export function MobileMediaTab() {
           >
             <Video className="w-3.5 h-3.5" /> Videos
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setImageErrors({});
+              requestMediaThumbnails();
+            }}
+            className="ml-auto px-2.5 py-1.5 rounded-lg bg-muted/70 text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer flex items-center gap-1 active:scale-95"
+            title="Refresh thumbnails"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
         </div>
+
+        {/* Folder Filter Chips */}
+        {activeFolders.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none text-[11px] pt-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedFolderId("all")}
+              className={cn(
+                "px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer shrink-0 active:scale-95 flex items-center gap-1",
+                selectedFolderId === "all"
+                  ? "bg-secondary text-foreground border border-primary/40"
+                  : "bg-muted/50 text-muted-foreground hover:bg-muted",
+              )}
+            >
+              <Folder className="w-3 h-3" /> All Folders
+            </button>
+            {activeFolders.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setSelectedFolderId(f.id)}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer shrink-0 active:scale-95 truncate max-w-[140px]",
+                  selectedFolderId === f.id
+                    ? "bg-secondary text-foreground border border-primary/40"
+                    : "bg-muted/50 text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {f.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Media Cards Grid */}
@@ -153,33 +212,35 @@ export function MobileMediaTab() {
                     : "border-border/80 hover:border-primary/40 hover:bg-card/90",
                 )}
               >
-                {/* Image Preview Container (16:9 aspect ratio) */}
+                {/* Image Preview Container (16:9 aspect ratio, padding-top lock prevents flex collapse on mobile) */}
                 <div
-                  className="relative w-full bg-slate-950 flex items-center justify-center overflow-hidden"
-                  style={{ aspectRatio: "16 / 9" }}
+                  className="relative w-full shrink-0 bg-slate-950 overflow-hidden"
+                  style={{ paddingTop: "56.25%" }}
                 >
-                  {hasPreview ? (
-                    <img
-                      src={thumbSrc}
-                      alt={item.name}
-                      onError={() => handleImageError(item.id)}
-                      className="w-full h-full object-contain transition duration-200"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1.5 p-2">
-                      <div className="w-8 h-8 rounded-lg bg-background/60 flex items-center justify-center">
-                        {item.type === "video" ? (
-                          <Video className="w-4 h-4 text-primary" />
-                        ) : (
-                          <ImageIcon className="w-4 h-4 text-primary" />
-                        )}
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    {hasPreview ? (
+                      <img
+                        src={thumbSrc}
+                        alt={item.name}
+                        onError={() => handleImageError(item.id)}
+                        className="w-full h-full object-contain transition duration-200"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1.5 p-2">
+                        <div className="w-8 h-8 rounded-lg bg-background/60 flex items-center justify-center">
+                          {item.type === "video" ? (
+                            <Video className="w-4 h-4 text-primary" />
+                          ) : (
+                            <ImageIcon className="w-4 h-4 text-primary" />
+                          )}
+                        </div>
+                        <span className="text-[9px] uppercase font-mono tracking-wider opacity-60">
+                          {item.type}
+                        </span>
                       </div>
-                      <span className="text-[9px] uppercase font-mono tracking-wider opacity-60">
-                        {item.type}
-                      </span>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* Type Badge on Top-Right */}
                   <div className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-xs text-[9px] font-mono font-bold text-white uppercase tracking-wider">
@@ -196,7 +257,7 @@ export function MobileMediaTab() {
                 </div>
 
                 {/* Card Info Footer */}
-                <div className="p-2.5 space-y-1 bg-card">
+                <div className="p-2.5 space-y-1 bg-card shrink-0">
                   <span className="font-semibold text-xs text-foreground line-clamp-1 leading-tight block">
                     {item.name}
                   </span>

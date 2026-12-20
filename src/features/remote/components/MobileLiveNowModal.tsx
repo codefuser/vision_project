@@ -15,6 +15,7 @@ export function MobileLiveNowModal() {
   if (!isLiveModalOpen) return null;
 
   const isSongSlide = currentLive?.type === "song_slide";
+  const isBibleVerse = currentLive?.type === "bible_verse";
   const songMeta = currentLive?.metadata;
   const slideIndex = typeof songMeta?.slideIndex === "number" ? songMeta.slideIndex : 0;
   const totalSlides = typeof songMeta?.totalSlides === "number" ? songMeta.totalSlides : 1;
@@ -22,12 +23,10 @@ export function MobileLiveNowModal() {
   const hasPrevSlide = isSongSlide && slideIndex > 0;
 
   const handleNext = () => {
-    if (!songMeta) return;
     sendCommand({ action: "TRANSPORT", subAction: "NEXT" });
   };
 
   const handlePrev = () => {
-    if (!songMeta) return;
     sendCommand({ action: "TRANSPORT", subAction: "PREV" });
   };
 
@@ -149,24 +148,24 @@ export function MobileLiveNowModal() {
 
         {/* Action Controls Footer */}
         <div className="p-3.5 border-t border-border/80 bg-card/95 flex flex-col gap-2 shrink-0">
-          {/* Song Slide Step Controls if song is live */}
-          {isSongSlide && (
+          {/* Song Slide or Bible Verse Step Controls */}
+          {(isSongSlide || isBibleVerse) && (
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={handlePrev}
-                disabled={!hasPrevSlide}
+                disabled={isSongSlide && !hasPrevSlide}
                 className="h-11 rounded-xl bg-secondary text-secondary-foreground hover:bg-secondary/80 disabled:opacity-30 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 border border-border/50"
               >
-                <SkipBack className="w-4 h-4" /> Previous Slide
+                <SkipBack className="w-4 h-4" /> {isBibleVerse ? "Previous Verse" : "Previous Slide"}
               </button>
               <button
                 type="button"
                 onClick={handleNext}
-                disabled={!hasNextSlide}
+                disabled={isSongSlide && !hasNextSlide}
                 className="h-11 rounded-xl bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-30 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-md shadow-primary/20 active:scale-95"
               >
-                Next Slide <SkipForward className="w-4 h-4" />
+                {isBibleVerse ? "Next Verse" : "Next Slide"} <SkipForward className="w-4 h-4" />
               </button>
             </div>
           )}

@@ -575,7 +575,9 @@ function evaluateSearch(query: string, limit = 120): SongHitWorker[] {
   hits.sort((a, b) => b.score - a.score);
   const result = hits.slice(0, limit);
 
-  queryCacheSet(cacheKey, result);
+  if (!isIndexing) {
+    queryCacheSet(cacheKey, result);
+  }
   return result;
 }
 
@@ -616,6 +618,7 @@ function startIndexing(songs: Song[]) {
     } else {
       isIndexing = false;
       buildSortedTokens();
+      clearQueryCache();
       self.postMessage({
         type: "INDEXED_COMPLETE",
         totalSongs: songsMap.size,

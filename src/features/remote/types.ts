@@ -37,6 +37,15 @@ export interface RemoteRecentItem {
   metadata?: Record<string, any>;
 }
 
+export interface RemoteRecentVerseItem {
+  book: number;
+  chapter: number;
+  verse: number;
+  ref: string;
+  text: string;
+  at: number;
+}
+
 export interface RemoteHostSyncState {
   activeTab?: ActiveRemoteTab;
   searchQuery?: {
@@ -70,14 +79,31 @@ export interface RemoteHostSyncState {
   } | null;
   blackScreen: boolean;
   recentHistory: RemoteRecentItem[];
+  recentVerses?: RemoteRecentVerseItem[];
   mediaList: Array<{
     id: string;
     name: string;
     type: "image" | "video";
     durationMs?: number;
     thumbnailUrl?: string;
+    folderId?: string | null;
+    folderName?: string;
+  }>;
+  mediaFolders?: Array<{
+    id: string;
+    name: string;
   }>;
   mediaThumbnails?: Record<string, string>;
+  playlistList?: Array<{
+    id: string;
+    name: string;
+    items: Array<{
+      id: string;
+      mediaId: string;
+      label?: string;
+      notes?: string;
+    }>;
+  }>;
   textList: Array<{
     id: string;
     title: string;
@@ -91,6 +117,17 @@ export interface RemoteAuthRequestPayload {
   type: "AUTH_REQUEST";
   clientNonce: string;
   authProof: string;
+  device: {
+    id: string;
+    name: string;
+    userAgent: string;
+  };
+}
+
+export interface RemoteAuthResumePayload {
+  type: "AUTH_RESUME";
+  clientNonce: string;
+  sessionToken: string;
   device: {
     id: string;
     name: string;
@@ -157,6 +194,11 @@ export type RemoteCommandAction =
       mediaId: string;
     }
   | {
+      action: "PROJECT_PLAYLIST_ITEM";
+      playlistId: string;
+      startIndex: number;
+    }
+  | {
       action: "PROJECT_TEXT";
       input: ProjectTextInput;
     }
@@ -182,6 +224,7 @@ export type RemoteCommandAction =
   | {
       action: "SYNC_SELECT_SONG";
       songId: number | null;
+      syncLaptop?: boolean;
     }
   | {
       action: "SYNC_SELECT_TEXT";
@@ -197,6 +240,12 @@ export type RemoteCommandAction =
   | {
       action: "SEARCH_SONGS";
       query: string;
+      filter?: "all" | "recent" | "mine" | "favorites";
+      requestId: string;
+    }
+  | {
+      action: "GET_SONG_SLIDES";
+      songId: number;
       requestId: string;
     }
   | {
@@ -224,12 +273,31 @@ export interface RemoteCommandPayload {
 export interface RemoteSongSearchResultsPayload {
   type: "SONG_SEARCH_RESULTS";
   requestId: string;
+  searchMs?: number;
   hits: Array<{
     id: number;
     title: string;
     slides: string[];
+    slideCount?: number;
     scale: string;
+    firstLine?: string;
+    matchedLine?: string;
+    contextLines?: Array<{ text: string; isMatch: boolean }>;
+    highlightTokens?: string[];
+    isMine?: boolean;
+    isFavorite?: boolean;
   }>;
+}
+
+export interface RemoteSongSlidesPayload {
+  type: "SONG_SLIDES_RESPONSE";
+  requestId: string;
+  song: {
+    id: number;
+    title: string;
+    slides: string[];
+    scale?: string;
+  } | null;
 }
 
 export interface RemoteVerseSearchResultsPayload {
@@ -258,15 +326,39 @@ export interface RemoteHeartbeatPayload {
   sessionId: string;
 }
 
+export interface RemoteRtcOfferPayload {
+  type: "RTC_OFFER";
+  clientId: string;
+  sdp: RTCSessionDescriptionInit;
+}
+
+export interface RemoteRtcAnswerPayload {
+  type: "RTC_ANSWER";
+  clientId: string;
+  sdp: RTCSessionDescriptionInit;
+}
+
+export interface RemoteRtcIcePayload {
+  type: "RTC_ICE";
+  clientId: string;
+  from: "host" | "client";
+  candidate: RTCIceCandidateInit;
+}
+
 export type RemoteBroadcastMessage =
   | RemoteAuthRequestPayload
+  | RemoteAuthResumePayload
   | RemoteAuthResponsePayload
   | RemoteStateSyncPayload
   | RemoteStateDeltaPayload
   | RemoteSessionEndedPayload
   | RemoteCommandPayload
   | RemoteHeartbeatPayload
+  | RemoteRtcOfferPayload
+  | RemoteRtcAnswerPayload
+  | RemoteRtcIcePayload
   | RemoteSongSearchResultsPayload
+  | RemoteSongSlidesPayload
   | RemoteVerseSearchResultsPayload
   | RemoteChapterVersesPayload
   | RemoteDevicePermissionPayload

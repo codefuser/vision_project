@@ -23,15 +23,19 @@ export interface ProjectTextInput {
 }
 
 export function projectTextSlide(input: ProjectTextInput): ProjectionContent<LiveTextBody> {
+  const rawTitle = (input.title ?? "").trim();
+  const cleanTitle = rawTitle.toLowerCase() === "untitled" ? "" : rawTitle;
+  const hasTamil = /[\u0B80-\u0BFF]/.test(input.text);
+  const mode = hasTamil ? "ta" : "en";
   const overlay: TextOverlay = {
-    reference: input.title,
-    referenceEn: input.title,
-    referenceTa: input.title,
+    reference: cleanTitle,
+    referenceEn: hasTamil ? "" : cleanTitle,
+    referenceTa: hasTamil ? cleanTitle : "",
     text: input.text,
-    textEn: input.text,
-    textTa: input.text,
+    textEn: hasTamil ? "" : input.text,
+    textTa: hasTamil ? input.text : "",
     translation: "",
-    mode: "both",
+    mode,
     kind: "live_text",
   };
   const groups = useTextFormat.getState().groups;
@@ -42,17 +46,18 @@ export function projectTextSlide(input: ProjectTextInput): ProjectionContent<Liv
     useProjection.getState().send({ type: "LOAD_TEXT", overlay, style, styles: groups });
   send();
 
+  const displayTitle = cleanTitle || "Text";
   const now = Date.now();
   const content: ProjectionContent<LiveTextBody> = {
     id: `text:${input.itemId}:${input.slideIndex}`,
     type: "live_text",
-    title: `${input.title} (slide ${input.slideIndex + 1}/${input.totalSlides})`,
+    title: `${displayTitle} (slide ${input.slideIndex + 1}/${input.totalSlides})`,
     source: { module: "text" },
     metadata: {
       itemId: input.itemId,
       slideIndex: input.slideIndex,
       totalSlides: input.totalSlides,
-      title: input.title,
+      title: cleanTitle,
     },
     style: {
       background: style.background,

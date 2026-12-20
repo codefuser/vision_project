@@ -244,6 +244,13 @@
       "summary": "Search scoring algorithms with Tanglish transliteration matching, title/lyrics stemming, and ranking."
     },
     {
+      "id": "file:stores/songs-recent.store.ts",
+      "label": "src/stores/songs-recent.store.ts",
+      "type": "store",
+      "path": "src/stores/songs-recent.store.ts",
+      "summary": "Persisted MRU store (vision-songs-recent) tracking recently opened/projected songs (touch vs push) and per-song projection counts."
+    },
+    {
       "id": "file:lib/songs/song-search.worker.ts",
       "label": "src/lib/songs/song-search.worker.ts",
       "type": "web_worker",
@@ -437,6 +444,7 @@
       ],
       "song_search_and_lyrics": [
         "src/features/songs/SongsPanel.tsx",
+        "src/stores/songs-recent.store.ts",
         "src/lib/songs/search.ts",
         "src/lib/songs/loader.ts",
         "src/lib/songs/song-search.worker.ts",

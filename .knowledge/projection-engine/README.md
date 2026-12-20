@@ -69,7 +69,7 @@ Adapters sit between module UI panels and the `ProjectionEngine`:
 | **Bible Adapter** | `bible.adapter.ts` | `LOAD_TEXT` | `bible_verse` | Populates `textTa`, `textEn`, `referenceTa`, `referenceEn` and switches mode (`ta`, `en`, `both`). |
 | **Song Adapter** | `song.adapter.ts` | `LOAD_TEXT` | `song_slide` | Populates `textTa` with lyrics. Clears all reference fields so the header block is hidden. |
 | **Media Adapter** | `media.adapter.ts` | `LOAD` or `LOAD_PLAYLIST` | `image` / `video` | Resolves media blobs and routes playlists through cue sequencer. |
-| **Text Adapter** | `text.adapter.ts` | `LOAD_TEXT` | `live_text` | Packages custom church announcements, tithes, or sermon slides. |
+| **Text Adapter** | `text.adapter.ts` | `LOAD_TEXT` | `live_text` | Packages custom church announcements, tithes, or sermon slides; auto-selects `"ta"` (when Tamil script is present) or `"en"` so single-language text never renders twice. |
 
 ---
 

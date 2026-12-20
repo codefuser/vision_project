@@ -177,35 +177,110 @@ ALTER TABLE public.app_usage_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
 
 -- Churches: Anyone can read, authenticated & anon can insert new churches
+DROP POLICY IF EXISTS "Public churches read" ON public.churches;
 CREATE POLICY "Public churches read" ON public.churches
   FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "Allow church registration" ON public.churches;
 CREATE POLICY "Allow church registration" ON public.churches
   FOR INSERT WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow church update" ON public.churches;
 CREATE POLICY "Allow church update" ON public.churches
   FOR UPDATE USING (true);
 
 -- Profiles: Anyone can read profiles, users can update their own
+DROP POLICY IF EXISTS "Public profiles read" ON public.profiles;
 CREATE POLICY "Public profiles read" ON public.profiles
   FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
 CREATE POLICY "Users can update own profile" ON public.profiles
   FOR UPDATE USING (auth.uid() = id);
 
+DROP POLICY IF EXISTS "Allow profile insert" ON public.profiles;
 CREATE POLICY "Allow profile insert" ON public.profiles
   FOR INSERT WITH CHECK (true);
 
 -- App Usage Logs: Anyone can insert/update heartbeat logs
+DROP POLICY IF EXISTS "Allow heartbeat logging" ON public.app_usage_logs;
 CREATE POLICY "Allow heartbeat logging" ON public.app_usage_logs
   FOR INSERT WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow heartbeat update" ON public.app_usage_logs;
 CREATE POLICY "Allow heartbeat update" ON public.app_usage_logs
   FOR UPDATE USING (true);
 
+DROP POLICY IF EXISTS "Allow usage logs read" ON public.app_usage_logs;
 CREATE POLICY "Allow usage logs read" ON public.app_usage_logs
   FOR SELECT USING (true);
 
 -- Announcements: Everyone can read active announcements
+DROP POLICY IF EXISTS "Public announcements read" ON public.announcements;
 CREATE POLICY "Public announcements read" ON public.announcements
   FOR SELECT USING (is_active = true);
+
+-- ==============================================================================
+-- 8. Presentation Datasets (Tamil Bible, English Bible, Songs)
+--    Import CSVs from D:\Datasets\projection\ into these tables in Supabase:
+--    1. tamil_bible.csv   -> public.tamil_bible
+--    2. english_bible.csv -> public.english_bible
+--    3. songs.csv         -> public.songs
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.tamil_bible (
+  book SMALLINT NOT NULL,
+  chapter SMALLINT NOT NULL,
+  versecount SMALLINT NOT NULL,
+  verse TEXT NOT NULL,
+  PRIMARY KEY (book, chapter, versecount)
+);
+
+CREATE TABLE IF NOT EXISTS public.english_bible (
+  book SMALLINT NOT NULL,
+  chapter SMALLINT NOT NULL,
+  versecount SMALLINT NOT NULL,
+  verse TEXT NOT NULL,
+  PRIMARY KEY (book, chapter, versecount)
+);
+
+CREATE TABLE IF NOT EXISTS public.songs (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  youtube TEXT,
+  artist TEXT,
+  album TEXT,
+  genre TEXT,
+  scale TEXT,
+  beat TEXT,
+  tempo TEXT,
+  chords TEXT,
+  karoke TEXT,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_songs_updated_at ON public.songs (updated_at DESC);
+
+ALTER TABLE public.tamil_bible ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.english_bible ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.songs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public tamil_bible read" ON public.tamil_bible;
+CREATE POLICY "Public tamil_bible read" ON public.tamil_bible
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public english_bible read" ON public.english_bible;
+CREATE POLICY "Public english_bible read" ON public.english_bible
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public songs read" ON public.songs;
+CREATE POLICY "Public songs read" ON public.songs
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public songs insert" ON public.songs;
+CREATE POLICY "Public songs insert" ON public.songs
+  FOR INSERT WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public songs update" ON public.songs;
+CREATE POLICY "Public songs update" ON public.songs
+  FOR UPDATE USING (true) WITH CHECK (true);

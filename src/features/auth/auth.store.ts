@@ -123,14 +123,38 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         modalTab: hasRegistered ? "profile" : "register",
       });
 
-      // Listen for auth state changes
-      supabase.auth.onAuthStateChange(async (event, newSession) => {
+      // Listen for auth state changes (including email confirmation link redirect)
+      supabase.auth.onAuthStateChange(async (_event, newSession) => {
         const newUser = newSession?.user ?? null;
         if (!newUser) {
           return;
         }
 
-        set({ user: newUser, session: newSession });
+        let currentProfile = get().profile;
+        if (!currentProfile && newUser.user_metadata) {
+          currentProfile = {
+            id: newUser.id,
+            full_name:
+              newUser.user_metadata.full_name || newUser.email?.split("@")[0] || "Operator",
+            email: newUser.email,
+            phone: newUser.user_metadata.phone,
+            church_name: newUser.user_metadata.church_name || "Independent Assembly",
+            city: newUser.user_metadata.city || "Tamil Nadu",
+            state: newUser.user_metadata.state,
+            role: "operator",
+          };
+          saveLocalProfile(currentProfile);
+        }
+
+        set({
+          user: newUser,
+          session: newSession,
+          ...(currentProfile ? { profile: currentProfile } : {}),
+          isAuthModalOpen: false,
+          modalTab: "profile",
+          pendingVerificationEmail: null,
+          pendingRegistrationData: null,
+        });
       });
     } catch (err) {
       logger.warn("[Auth] Init error:", err);
@@ -180,10 +204,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     try {
+      const emailRedirectTo =
+        typeof window !== "undefined" ? `${window.location.origin}/project` : undefined;
       const { data, error } = await supabase.auth.signUp({
         email: payload.email.trim().toLowerCase(),
         password: payload.password,
         options: {
+          ...(emailRedirectTo ? { emailRedirectTo } : {}),
           data: {
             full_name: payload.operatorName || payload.pastorName || "Media Operator",
             church_name: payload.churchName.trim(),
@@ -359,9 +386,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     try {
+      const emailRedirectTo =
+        typeof window !== "undefined" ? `${window.location.origin}/project` : undefined;
       const { error } = await supabase.auth.resend({
         type: "signup",
         email,
+        ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
       });
 
       if (error) {
@@ -400,7 +430,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             modalTab: "verify_otp",
             error: "Email verification is required before signing in. We are resending a new code.",
           });
-          void supabase.auth.resend({ type: "signup", email: trimmedEmail });
+          const emailRedirectTo =
+            typeof window !== "undefined" ? `${window.location.origin}/project` : undefined;
+          void supabase.auth.resend({
+            type: "signup",
+            email: trimmedEmail,
+            ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
+          });
           return {
             success: false,
             needsOtp: true,

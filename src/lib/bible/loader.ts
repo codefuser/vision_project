@@ -25,9 +25,24 @@ const cache: Partial<Record<BibleLang, BibleData>> = {};
 const inflight: Partial<Record<BibleLang, Promise<BibleData>>> = {};
 
 const CACHE_KEYS: Record<BibleLang, string> = {
-  en: "vision_bible_en_v1",
-  ta: "vision_bible_ta_v1",
+  en: "vision_bible_en_v2",
+  ta: "vision_bible_ta_v2",
 };
+
+const progressListeners = new Set<() => void>();
+export function subscribeBibleProgress(fn: () => void): () => void {
+  progressListeners.add(fn);
+  return () => progressListeners.delete(fn);
+}
+function notifyBibleProgress() {
+  for (const fn of progressListeners) {
+    try {
+      fn();
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
 
 export function isBibleLoaded(lang: BibleLang): boolean {
   return !!cache[lang];
@@ -107,13 +122,14 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
 
   const client = await getBibleClient(tableName);
 
-  // Step A: Fast initial batch of 2,000 verses (Foundational books)
+  // Step A: Fast initial batch of 1,000 verses (matches Supabase PostgREST max-rows limit)
   const { data: initialRows, error: initialErr } = await client
     .from(tableName)
     .select("book, chapter, versecount, verse")
     .order("book", { ascending: true })
     .order("chapter", { ascending: true })
-    .range(0, 1999);
+    .order("versecount", { ascending: true })
+    .range(0, 999);
 
   if (initialErr) throw initialErr;
 
@@ -123,12 +139,12 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
 
   cache[lang] = bibleData;
 
-  // Step B: Progressively stream the remaining verses in non-blocking background slices
+  // Step B: Progressively stream the remaining verses in non-blocking 1,000-row slices
   void (async () => {
     try {
       const total = 31102;
-      const pageSize = 1500;
-      const startPage = 2; // start after initial 2000
+      const pageSize = 1000;
+      const startPage = 1; // continue right after 0..999
       const totalPages = Math.ceil(total / pageSize);
 
       for (let page = startPage; page < totalPages; page++) {
@@ -143,6 +159,7 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
           .select("book, chapter, versecount, verse")
           .order("book", { ascending: true })
           .order("chapter", { ascending: true })
+          .order("versecount", { ascending: true })
           .range(start, end);
 
         if (error) {
@@ -157,6 +174,7 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
 
       // Persist complete Bible to IndexedDB for instant future reloads
       await set(cacheKey, bibleData);
+      notifyBibleProgress();
       logger.info(`[Bible] Complete ${lang.toUpperCase()} Bible cached to IndexedDB`);
     } catch (streamErr) {
       logger.warn("[Bible] Background stream error:", streamErr);
@@ -180,24 +198,37 @@ export async function ensureChapterLoaded(lang: BibleLang, book: number, chapter
   const tableName = lang === "en" ? "english_bible" : "tamil_bible";
   try {
     const client = await getBibleClient(tableName);
+    // Support both 0-indexed (0..65) and 1-indexed (1..66) book schemas
     const { data, error } = await client
       .from(tableName)
       .select("book, chapter, versecount, verse")
-      .eq("book", book + 1)
+      .eq("book", book)
       .eq("chapter", chapter)
       .order("versecount", { ascending: true });
 
-    if (error || !data || !data.length) return;
+    let rows = data;
+    if (!error && (!rows || rows.length === 0)) {
+      const fallbackRes = await client
+        .from(tableName)
+        .select("book, chapter, versecount, verse")
+        .eq("book", book + 1)
+        .eq("chapter", chapter)
+        .order("versecount", { ascending: true });
+      rows = fallbackRes.data;
+    }
+
+    if (error || !rows || !rows.length) return;
 
     if (!cache[lang]) cache[lang] = [];
     const bData = cache[lang]!;
     if (!bData[book]) bData[book] = [];
     if (!bData[book][chapter - 1]) bData[book][chapter - 1] = [];
 
-    for (const r of data) {
+    for (const r of rows) {
       const v = Number(r.versecount) - 1;
       bData[book][chapter - 1][v] = r.verse;
     }
+    notifyBibleProgress();
   } catch (err) {
     logger.warn(`[Bible] On-demand chapter load failed for Book ${book + 1}:${chapter}`, err);
   }

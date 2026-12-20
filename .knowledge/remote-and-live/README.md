@@ -77,22 +77,31 @@ The mobile remote app is optimized for single-thumb smartphone operation during 
 * **Bottom Navigation**: Fixed thumb-zone navigation bar switching between **Verse**, **Song**, **Media**, and **Text**.
 * **Docked "Now Playing" Mini-Bar**: Docked above the bottom navigation, providing real-time live projection status, current slide counters (`Slide X/Y`), and inline `Prev`/`Next` slide triggers without opening a modal.
 * **Bible Tab**: Book picker with instant text filtering, dedicated rapid Chapter Picker Grid modal, and Tamil/English bilingual switching.
-* **Song Tab**: Instant search against ~17,000 songs, split slide cards with slide sequence badges, active live glowing borders, and floating quick navigation.
-* **Media Tab**: 16:9 aspect-ratio media cards with uncropped `object-contain` framing, high-resolution 640x360 thumbnail streaming, type indicators, and active live projection badges.
-* **Text Tab**: Quick one-tap preset announcement chips (*Welcome*, *Opening Prayer*, *Offering & Tithes*, *Benediction*), custom message authoring, and saved church announcements.
+* **Song Tab**: Instant search against ~17,000 songs (`SEARCH_SONGS`), filter pills (`All Songs`, `Recent`, `Mine`, `Favorites`), lyric snippet & `Mine`/favorite badges, empty-query laptop-parity ordering (last opened/projected `useSongsRecent` first, then `Mine`, then library), split slide cards with slide sequence badges, active live glowing borders, and floating quick navigation.
+* **Media Tab**: 16:9 aspect-ratio media cards (`paddingTop: "56.25%"` + `shrink-0` lock so flex/grid never collapses thumbnails to 0px on mobile browsers) with uncropped `object-contain` framing, compact 360x203 JPEG thumbnails (`<45KB` byte-budgeted Realtime batches + `fallbackBlobId` & `generateVideoThumb` fallback), type filters, and active live projection badges.
+* **Session Persistence & Anti-Reload Resilience**: Client persists `{ sessionId, salt, sessionToken }` in `localStorage` (`vp_remote_saved_session`) and host persists active session/tokens in `sessionStorage` (`vp_remote_host_session`). Reloading `/remote`, reopening the same URL, or waking from screen sleep automatically re-authenticates via `AUTH_RESUME` without re-entering the passphrase. `overscroll-behavior-y: none` disables pull-to-refresh, `beforeunload` guards connected reloads, and Screen Wake Lock keeps the phone screen awake.
+* **Step Transport for Songs & Verses**: `TRANSPORT NEXT`/`PREV` in the docked mini-bar and Live Modal advances song slides or Bible verses (via `projectVerseAt`) in addition to media playlists.
+* **Re-Projection History**: `HistoryEntry.metadata` carries `verseData`/`slideInput`/`mediaId`/`textInput` so tapping any item in `MobileRecentSheet` (`REPROJECT_HISTORY`) re-projects reliably.
+* **Text Tab**: Quick one-tap preset announcement chips (*Welcome*, *Opening Prayer*, *Offering & Tithes*, *Benediction*), custom message authoring (empty title projects without a header — never `"Untitled"` or `"Announcement"`), and saved church announcements.
 * **Transport Dock**: Dedicated Blackout toggle, Stage Clear, and instant stage simulation preview.
-* **Offloaded Host Search**: Mobile phones do not download the 30MB+ Bible or song datasets. Instead, search queries are transmitted to the laptop host (`SEARCH_SONGS`, `SEARCH_VERSES`), and only the matching results are broadcast back to the phone!
+* **Offloaded Host Search**: Mobile phones do not download the 30MB+ Bible or song datasets. Song search queries (`SEARCH_SONGS`) execute inside the shared Web Worker (`searchSongsInWorker` in `use-song-search-worker.ts`, pre-warmed on session start) so phone gets the exact same 36ms trigram + Tanglish + LRU ranking as Laptop `SongsPanel`, returning compact ~5KB metadata hits (`slideCount`, `contextLines`, `highlightTokens`, empty `slides[]`) and lazy-loading single-song slides via `GET_SONG_SLIDES` with client-side LRU caches (`songSearchCache`, `songSlidesCache`, `verseSearchCache`, `chapterCache`). Host wraps `loadBible`/`loadSongs` in `try/catch` so missing datasets reply immediately with empty results instead of stalling the phone on timeouts.
 
 ### Key Invariants (added 2026-09-20)
 | Invariant | Detail |
 |---|---|
 | `selectedSongData` in `RemoteHostSyncState` | Carries `{ id, title, slides[], scale? }` — always populated when `selectedSongId` is set and songs are loaded |
-| `selectedVerseData` in `RemoteHostSyncState` | Carries `{ book, chapter, lang, verses[] }` — populated from `PROJECT_VERSE` fast delta AND `buildSyncState()` when `currentLive` is `bible_verse` |
+| `PROJECT_VERSE` chapter delta dedup | `lastBroadcastVerseChapterKey` ensures `selectedVerseData` (full chapter verses) is only included in `STATE_DELTA` when the chapter changes, keeping same-chapter verse taps `<1KB` |
+| WebRTC P2P LAN DataChannel | `RTC_OFFER`/`RTC_ANSWER`/`RTC_ICE` negotiate a direct `RTCDataChannel` (`vp-remote`) over Supabase Realtime signaling; when open, commands & replies travel over LAN (`<5ms`) with automatic Supabase fallback |
+| Service Playlists & Media Folders | `buildSyncState()` syncs `mediaFolders` + `playlistList` (`MobilePlaylistsSheet.tsx` + `PROJECT_PLAYLIST_ITEM`) |
+| Song DB Upsert Sync | `upsertSongInCacheAndDb()` in `src/lib/songs/loader.ts` persists new/edited songs from `useSongsStore` to IndexedDB and Supabase `public.songs` |
+| Session Reconnect Resilience | `startSession()`/`endSession()` sweep stale `vp_remote_*` channels and await host subscription; `AUTH_RESPONSE` omits `mediaThumbnails` (`<15KB` handshake); client retries `AUTH_REQUEST`/`AUTH_RESUME` every 2.5s until response or 15s timeout |
 | `suppressNextDebouncedSync(ms)` | Must be called after every `PROJECT_*` `broadcastDelta()` in the host COMMAND handler |
 | `debouncedSync` coalesces 3 listeners | `projectionEngine.onAny`, `CONTENT_PROJECTED`, `useProjection.subscribe` — all share one 50ms debouncer |
-| `MobileSongTab` auto-opens slide view | `useEffect([selectedSongData])` auto-sets `activeSong` when host pushes new `selectedSongData` |
+| `MobileSongTab` auto-opens slide view | `useEffect([selectedSongData, remoteControlMode])` auto-sets `activeSong` **only in Sync (`"full"`) mode** when `selectedSongData.id !== lastAutoOpenedSongIdRef.current` and outside the 1.5s post-tap guard (`lastUserSelectAtRef`), so Solo mode and newly tapped songs are never hijacked back to the laptop's song by `STATE_SYNC` |
 | `MobileVerseTab` auto-navigates on verse project | `useEffect([currentLive, debouncedQuery])` sets `activeBook`+`activeChapter` when `currentLive.type === "bible_verse"` and not actively searching |
 | `MobileVerseTab` skips GET_CHAPTER_VERSES | `useEffect([selectedVerseData])` populates `chapterVerses` directly; chapter load effect short-circuits when `selectedVerseData` matches current book+chapter |
+| `song-search.worker.ts` queryCache guard | Never cache search results while `isIndexing === true` and call `clearQueryCache()` upon `INDEXED_COMPLETE` so early partial/empty Tanglish queries don't poison the cache |
+| `requestSongSearch` timeout | 6000ms host-response timeout before falling back to Supabase `.ilike` (prevents premature Tanglish failure during cold host indexing) |
 
 ---
 
