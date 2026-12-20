@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { Search, Music, ArrowLeft, ChevronRight, SkipBack, SkipForward, Loader2, Sparkles, Star } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useRemoteClient } from "../remote-client.store";
 import { useDebounce } from "@/hooks/useDebounce";
 import { cn } from "@/lib/utils";
@@ -55,7 +56,7 @@ export function MobileSongTab() {
   const {
     sendCommand,
     currentLive,
-    searchQuery,
+    songSearchQuery,
     setSearchQuery,
     selectedSongId,
     setSelectedSongId,
@@ -64,9 +65,23 @@ export function MobileSongTab() {
     status,
     requestSongSearch,
     requestSongSlides,
-  } = useRemoteClient();
+  } = useRemoteClient(
+    useShallow((s) => ({
+      sendCommand: s.sendCommand,
+      currentLive: s.currentLive,
+      songSearchQuery: s.searchQuery.song,
+      setSearchQuery: s.setSearchQuery,
+      selectedSongId: s.selectedSongId,
+      setSelectedSongId: s.setSelectedSongId,
+      selectedSongData: s.selectedSongData,
+      remoteControlMode: s.remoteControlMode,
+      status: s.status,
+      requestSongSearch: s.requestSongSearch,
+      requestSongSlides: s.requestSongSlides,
+    })),
+  );
 
-  const query = searchQuery.song || "";
+  const query = songSearchQuery || "";
   const [filter, setFilter] = useState<RemoteSongFilter>("all");
   const [songs, setSongs] = useState<RemoteSong[]>([]);
   const [loading, setLoading] = useState(false);
@@ -259,7 +274,7 @@ export function MobileSongTab() {
     return (
       <div className="flex flex-col h-full overflow-hidden bg-background">
         {/* Sticky Sub-Header */}
-        <div className="p-3 border-b border-border/80 flex items-center justify-between bg-card/80 backdrop-blur-md shrink-0 shadow-xs">
+        <div className="p-3 border-b border-border/80 flex items-center justify-between bg-card shrink-0 shadow-xs">
           <button
             type="button"
             onClick={() => {
@@ -332,7 +347,7 @@ export function MobileSongTab() {
                   </span>
                   {isLive ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                       LIVE NOW
                     </span>
                   ) : (
@@ -353,7 +368,7 @@ export function MobileSongTab() {
 
         {/* Floating Quick Slide Navigation Bar */}
         <div className="fixed bottom-28 inset-x-0 p-3 pointer-events-none flex justify-center z-25">
-          <div className="pointer-events-auto flex items-center gap-2 bg-card/95 backdrop-blur-md border border-border/80 px-4 py-2 rounded-2xl shadow-xl">
+          <div className="pointer-events-auto flex items-center gap-2 bg-card border border-border/80 px-4 py-2 rounded-2xl shadow-xl">
             <button
               type="button"
               onClick={handlePrevSlide}
@@ -383,7 +398,7 @@ export function MobileSongTab() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* Search Header */}
-      <div className="p-3 border-b border-border/80 bg-card/60 backdrop-blur-md shrink-0 space-y-2">
+      <div className="p-3 border-b border-border/80 bg-card shrink-0 space-y-2">
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
           <input
@@ -517,7 +532,7 @@ export function MobileSongTab() {
                     )}
                     {isLive && (
                       <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded-full border border-emerald-500/30 shrink-0">
-                        <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="w-1 h-1 rounded-full bg-emerald-400" />
                         LIVE
                       </span>
                     )}

@@ -1,9 +1,16 @@
 import { History, X, Clock, Play } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useRemoteClient } from "../remote-client.store";
 import type { RemoteRecentItem } from "../types";
 
 export function MobileRecentSheet({ onClose }: { onClose: () => void }) {
-  const { recentHistory, reprojectHistory, currentLive } = useRemoteClient();
+  const { recentHistory, reprojectHistory, currentLive } = useRemoteClient(
+    useShallow((s) => ({
+      recentHistory: s.recentHistory,
+      reprojectHistory: s.reprojectHistory,
+      currentLive: s.currentLive,
+    })),
+  );
 
   const handleReproject = (item: RemoteRecentItem) => {
     reprojectHistory(item);

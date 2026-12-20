@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Send, Type, Search, Sparkles, Plus, Check } from "lucide-react";
+import { Send, Type, Search, Sparkles } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useRemoteClient } from "../remote-client.store";
 import { cn } from "@/lib/utils";
 
@@ -12,11 +13,19 @@ const QUICK_PRESETS = [
 ];
 
 export function MobileTextTab() {
-  const { textList, sendCommand, currentLive, searchQuery, setSearchQuery } = useRemoteClient();
+  const { textList, sendCommand, currentLive, textSearchQuery, setSearchQuery } = useRemoteClient(
+    useShallow((s) => ({
+      textList: s.textList,
+      sendCommand: s.sendCommand,
+      currentLive: s.currentLive,
+      textSearchQuery: s.searchQuery.text,
+      setSearchQuery: s.setSearchQuery,
+    })),
+  );
 
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const search = searchQuery.text || "";
+  const search = textSearchQuery || "";
 
   const handleProjectCustom = () => {
     const textToProject = content.trim();
@@ -56,7 +65,7 @@ export function MobileTextTab() {
   return (
     <div className="flex flex-col h-full overflow-y-auto p-3 space-y-4 pb-32 bg-background">
       {/* Quick Live Text Authoring Card */}
-      <div className="p-4 rounded-2xl border border-border/80 bg-card/90 backdrop-blur-md shadow-xs space-y-3">
+      <div className="p-4 rounded-2xl border border-border/80 bg-card shadow-xs space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-primary font-bold text-xs">
             <Sparkles className="w-4 h-4" />
@@ -176,7 +185,7 @@ export function MobileTextTab() {
                     <span className="font-bold text-xs text-foreground">{item.title}</span>
                     {isLive ? (
                       <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                        <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="w-1 h-1 rounded-full bg-emerald-400" />
                         LIVE
                       </span>
                     ) : (

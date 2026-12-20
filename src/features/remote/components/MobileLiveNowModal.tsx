@@ -1,4 +1,5 @@
 import { X, Moon, Square, SkipBack, SkipForward, Radio, Film, Image as ImageIcon, BookOpen, Music, Type } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useRemoteClient } from "../remote-client.store";
 import { cn } from "@/lib/utils";
 
@@ -10,7 +11,16 @@ export function MobileLiveNowModal() {
     blackScreen,
     sendCommand,
     mediaThumbnails,
-  } = useRemoteClient();
+  } = useRemoteClient(
+    useShallow((s) => ({
+      isLiveModalOpen: s.isLiveModalOpen,
+      setLiveModalOpen: s.setLiveModalOpen,
+      currentLive: s.currentLive,
+      blackScreen: s.blackScreen,
+      sendCommand: s.sendCommand,
+      mediaThumbnails: s.mediaThumbnails,
+    })),
+  );
 
   if (!isLiveModalOpen) return null;
 
@@ -53,17 +63,17 @@ export function MobileLiveNowModal() {
 
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs animate-in fade-in duration-200 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4"
       onClick={() => setLiveModalOpen(false)}
     >
       <div
-        className="w-full max-w-lg max-h-[90vh] bg-card border border-border/80 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-8 duration-250"
+        className="w-full max-w-lg max-h-[90vh] bg-card border border-border/80 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="p-4 border-b border-border/80 bg-muted/40 backdrop-blur-md flex items-center justify-between shrink-0">
+        <div className="p-4 border-b border-border/80 bg-card flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
             <span className="text-xs font-black uppercase tracking-wider text-emerald-400">
               LIVE ON PROJECTOR
             </span>
@@ -128,7 +138,7 @@ export function MobileLiveNowModal() {
                       <span className="text-xs uppercase font-mono">{currentLive.type}</span>
                     </div>
                   )}
-                  <div className="absolute top-2 right-2 px-2.5 py-0.5 rounded-full bg-black/80 backdrop-blur-xs text-[10px] font-mono text-emerald-400 font-bold border border-emerald-500/40">
+                  <div className="absolute top-2 right-2 px-2.5 py-0.5 rounded-full bg-black/80 text-[10px] font-mono text-emerald-400 font-bold border border-emerald-500/40">
                     ● PROJECTING
                   </div>
                 </div>

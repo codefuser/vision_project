@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Smartphone,
   ScanLine,
@@ -41,8 +42,8 @@ export function MobileRemoteApp() {
     currentLive,
     blackScreen,
     activeTab,
-    recentHistory,
-    playlistList,
+    recentHistoryCount,
+    playlistCount,
     lastLatencyMs,
     transportKind,
     remoteControlMode,
@@ -59,7 +60,34 @@ export function MobileRemoteApp() {
     disconnect,
     restoreSavedSession,
     setLiveModalOpen,
-  } = useRemoteClient();
+  } = useRemoteClient(
+    useShallow((s) => ({
+      status: s.status,
+      sessionId: s.sessionId,
+      errorMessage: s.errorMessage,
+      currentLive: s.currentLive,
+      blackScreen: s.blackScreen,
+      activeTab: s.activeTab,
+      recentHistoryCount: s.recentHistory.length,
+      playlistCount: s.playlistList.length,
+      lastLatencyMs: s.lastLatencyMs,
+      transportKind: s.transportKind,
+      remoteControlMode: s.remoteControlMode,
+      isHostDisabled: s.isHostDisabled,
+      isResuming: s.isResuming,
+      isReconnecting: s.isReconnecting,
+      setSessionCredentials: s.setSessionCredentials,
+      authenticate: s.authenticate,
+      resumeSession: s.resumeSession,
+      reconnectIfNeeded: s.reconnectIfNeeded,
+      setRemoteControlMode: s.setRemoteControlMode,
+      setActiveTab: s.setActiveTab,
+      sendCommand: s.sendCommand,
+      disconnect: s.disconnect,
+      restoreSavedSession: s.restoreSavedSession,
+      setLiveModalOpen: s.setLiveModalOpen,
+    })),
+  );
 
   const [password, setPassword] = useState("");
   const [manualSession, setManualSession] = useState("");
@@ -68,6 +96,16 @@ export function MobileRemoteApp() {
   const [showRecentSheet, setShowRecentSheet] = useState(false);
   const [showPlaylistsSheet, setShowPlaylistsSheet] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["verse"]));
+
+  useEffect(() => {
+    setVisitedTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
 
   // Parse URL query parameters on mount and auto-resume saved session if available
   useEffect(() => {
@@ -366,7 +404,7 @@ export function MobileRemoteApp() {
       <MobileLiveNowModal />
 
       {/* Top Header Bar */}
-      <header className="h-14 px-2 sm:px-3 border-b border-border/80 bg-card/85 backdrop-blur-md flex items-center justify-between gap-1.5 shrink-0 z-20 shadow-xs">
+      <header className="h-14 px-2 sm:px-3 border-b border-border/80 bg-card flex items-center justify-between gap-1.5 shrink-0 z-20 shadow-xs">
         {/* Connection & Session Badge */}
         <div className="flex items-center gap-1.5 shrink-0">
           <div
@@ -380,7 +418,7 @@ export function MobileRemoteApp() {
             <span
               className={cn(
                 "w-2 h-2 rounded-full shrink-0",
-                isReconnecting ? "bg-amber-400 animate-ping" : "bg-emerald-500 animate-pulse",
+                isReconnecting ? "bg-amber-400" : "bg-emerald-500",
               )}
             />
             <span
@@ -444,9 +482,9 @@ export function MobileRemoteApp() {
             title="Service Playlists"
           >
             <ListVideo className="w-3.5 h-3.5 text-primary" />
-            {playlistList.length > 0 && (
+            {playlistCount > 0 && (
               <span className="text-[10px] bg-primary/20 text-primary font-mono font-bold px-1 rounded">
-                {playlistList.length}
+                {playlistCount}
               </span>
             )}
           </button>
@@ -459,9 +497,9 @@ export function MobileRemoteApp() {
             title="Recent Projections"
           >
             <History className="w-3.5 h-3.5 text-primary" />
-            {recentHistory.length > 0 && (
+            {recentHistoryCount > 0 && (
               <span className="text-[10px] bg-primary/20 text-primary font-mono font-bold px-1 rounded">
-                {recentHistory.length}
+                {recentHistoryCount}
               </span>
             )}
           </button>
@@ -510,30 +548,38 @@ export function MobileRemoteApp() {
 
       {/* Host Disabled Warning Banner */}
       {isHostDisabled && (
-        <div className="px-3 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs flex items-center gap-2 font-medium shrink-0 animate-pulse">
+        <div className="px-3 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs flex items-center gap-2 font-medium shrink-0">
           <ShieldAlert className="w-4 h-4 shrink-0 text-amber-400" />
           <span>Projection control has been disabled by the laptop host.</span>
         </div>
       )}
 
-      {/* Main Tab Body — Persistent Keep-Alive for Instant 0ms Tab Switching */}
+      {/* Main Tab Body — Lazy-mounted on first visit, kept alive after */}
       <main className="flex-1 overflow-hidden relative">
-        <div className={cn("h-full w-full", activeTab !== "verse" && "hidden")}>
-          <MobileVerseTab />
-        </div>
-        <div className={cn("h-full w-full", activeTab !== "song" && "hidden")}>
-          <MobileSongTab />
-        </div>
-        <div className={cn("h-full w-full", activeTab !== "media" && "hidden")}>
-          <MobileMediaTab />
-        </div>
-        <div className={cn("h-full w-full", activeTab !== "text" && "hidden")}>
-          <MobileTextTab />
-        </div>
+        {visitedTabs.has("verse") && (
+          <div className={cn("h-full w-full", activeTab !== "verse" && "hidden")}>
+            <MobileVerseTab />
+          </div>
+        )}
+        {visitedTabs.has("song") && (
+          <div className={cn("h-full w-full", activeTab !== "song" && "hidden")}>
+            <MobileSongTab />
+          </div>
+        )}
+        {visitedTabs.has("media") && (
+          <div className={cn("h-full w-full", activeTab !== "media" && "hidden")}>
+            <MobileMediaTab />
+          </div>
+        )}
+        {visitedTabs.has("text") && (
+          <div className={cn("h-full w-full", activeTab !== "text" && "hidden")}>
+            <MobileTextTab />
+          </div>
+        )}
       </main>
 
       {/* Docked "Now Playing / Live on Stage" Mini-Bar (Right above bottom nav) */}
-      <div className="shrink-0 border-t border-border/80 bg-card/95 backdrop-blur-lg px-3 py-2 z-20 shadow-lg">
+      <div className="shrink-0 border-t border-border/80 bg-card px-3 py-2 z-20 shadow-lg">
         <div className="flex items-center justify-between gap-2">
           {/* Live Info (Tap to expand modal) */}
           <div
@@ -550,7 +596,7 @@ export function MobileRemoteApp() {
                 <span
                   className={cn(
                     "w-1.5 h-1.5 rounded-full",
-                    currentLive ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground",
+                    currentLive ? "bg-emerald-500" : "bg-muted-foreground",
                   )}
                 />
               </span>
@@ -616,7 +662,7 @@ export function MobileRemoteApp() {
       </div>
 
       {/* Bottom Category Navigation Bar (Thumb Friendly) */}
-      <nav className="h-14 px-4 border-t border-border/80 bg-card/95 backdrop-blur-md flex items-center justify-around shrink-0 text-xs font-semibold z-20 pb-safe shadow-md">
+      <nav className="h-14 px-4 border-t border-border/80 bg-card flex items-center justify-around shrink-0 text-xs font-semibold z-20 pb-safe shadow-md">
         <button
           type="button"
           onClick={() => setActiveTab("verse")}
@@ -630,7 +676,7 @@ export function MobileRemoteApp() {
           <BookOpen className={cn("w-4 h-4 transition", activeTab === "verse" && "scale-110")} />
           <span className="text-[11px]">Verse</span>
           {activeTab === "verse" && (
-            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5 animate-pulse" />
+            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5" />
           )}
         </button>
 
@@ -647,7 +693,7 @@ export function MobileRemoteApp() {
           <Music className={cn("w-4 h-4 transition", activeTab === "song" && "scale-110")} />
           <span className="text-[11px]">Song</span>
           {activeTab === "song" && (
-            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5 animate-pulse" />
+            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5" />
           )}
         </button>
 
@@ -664,7 +710,7 @@ export function MobileRemoteApp() {
           <Film className={cn("w-4 h-4 transition", activeTab === "media" && "scale-110")} />
           <span className="text-[11px]">Media</span>
           {activeTab === "media" && (
-            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5 animate-pulse" />
+            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5" />
           )}
         </button>
 
@@ -681,7 +727,7 @@ export function MobileRemoteApp() {
           <Type className={cn("w-4 h-4 transition", activeTab === "text" && "scale-110")} />
           <span className="text-[11px]">Text</span>
           {activeTab === "text" && (
-            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5 animate-pulse" />
+            <span className="w-1 h-1 rounded-full bg-primary -mt-0.5" />
           )}
         </button>
       </nav>

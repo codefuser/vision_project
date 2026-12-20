@@ -41,11 +41,17 @@ const chapterCache = new Map<string, string[]>();
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempts = 0;
 let isManualDisconnect = false;
+let activeConnectId = 0;
 let lastCommandSentAt = 0;
 let clientRtcPc: RTCPeerConnection | null = null;
 let clientRtcDc: RTCDataChannel | null = null;
+let clientRtcTimeout: ReturnType<typeof setTimeout> | null = null;
 
 function closeClientRtcPeer() {
+  if (clientRtcTimeout) {
+    clearTimeout(clientRtcTimeout);
+    clientRtcTimeout = null;
+  }
   if (clientRtcDc) {
     try { clientRtcDc.close(); } catch {}
     clientRtcDc = null;
@@ -72,6 +78,10 @@ function startClientRtcPeer(
     const dc = pc.createDataChannel("vp-remote", { ordered: true });
     clientRtcDc = dc;
     dc.onopen = () => {
+      if (clientRtcTimeout) {
+        clearTimeout(clientRtcTimeout);
+        clientRtcTimeout = null;
+      }
       set({ transportKind: "lan" });
     };
     dc.onclose = () => {
@@ -85,6 +95,21 @@ function startClientRtcPeer(
         // Ignore malformed peer packet
       }
     };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === "failed" || pc.iceConnectionState === "closed") {
+        if (clientRtcPc === pc) {
+          closeClientRtcPeer();
+          set({ transportKind: "cloud" });
+        }
+      }
+    };
+    // Stop ICE/STUN retries if P2P LAN isn't reachable (e.g. phone on 5G cellular)
+    clientRtcTimeout = setTimeout(() => {
+      if (clientRtcPc === pc && clientRtcDc?.readyState !== "open") {
+        closeClientRtcPeer();
+        set({ transportKind: "cloud" });
+      }
+    }, 10000);
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
         void channel.send({
@@ -794,6 +819,7 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
 
   disconnect: (clearCredentials = false) => {
     isManualDisconnect = true;
+    activeConnectId += 1;
     closeClientRtcPeer();
     set({ transportKind: "cloud", lastLatencyMs: null });
     if (reconnectTimer) {
@@ -869,6 +895,7 @@ async function connectChannel(opts: {
   ) => void;
 }): Promise<boolean> {
   const { mode, sessionId, salt, clientId, clientNonce, authProof, sessionToken, get, set } = opts;
+  const connectId = ++activeConnectId;
 
   const prevChannel = get().channel;
   closeClientRtcPeer();
@@ -889,6 +916,10 @@ async function connectChannel(opts: {
     }
   }
 
+  if (connectId !== activeConnectId) {
+    return false;
+  }
+
   const channelName = `${CHANNEL_PREFIX}${sessionId}`;
   const channel = supabase.channel(channelName, {
     config: { broadcast: { self: false } },
@@ -907,10 +938,22 @@ async function connectChannel(opts: {
       }
     };
 
+    const cleanupFailedChannel = () => {
+      if (get().channel === channel) {
+        set({ channel: null });
+      }
+      void supabase.removeChannel(channel).catch(() => {});
+    };
+
     const timeout = setTimeout(() => {
       if (!resolved) {
         resolved = true;
         cleanupTimers();
+        cleanupFailedChannel();
+        if (connectId !== activeConnectId) {
+          resolve(false);
+          return;
+        }
         if (mode === "resume" && get().status !== "connected") {
           set({
             status: "idle",
@@ -1199,9 +1242,18 @@ async function connectChannel(opts: {
         }
       } else if (subStatus === "CHANNEL_ERROR" || subStatus === "TIMED_OUT" || subStatus === "CLOSED") {
         logger.warn(`Channel subscription status: ${subStatus}`, err);
+        if (connectId !== activeConnectId) {
+          if (!resolved) {
+            resolved = true;
+            cleanupTimers();
+            resolve(false);
+          }
+          return;
+        }
         if (!resolved) {
           resolved = true;
           cleanupTimers();
+          cleanupFailedChannel();
           if (mode === "resume" && get().status !== "connected") {
             set({
               status: "idle",

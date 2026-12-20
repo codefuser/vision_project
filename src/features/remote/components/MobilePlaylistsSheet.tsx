@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { X, ListVideo, Play, Film } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useRemoteClient } from "../remote-client.store";
 import { cn } from "@/lib/utils";
 
@@ -9,7 +10,14 @@ interface MobilePlaylistsSheetProps {
 }
 
 export function MobilePlaylistsSheet({ open, onClose }: MobilePlaylistsSheetProps) {
-  const { playlistList, mediaList, sendCommand, currentLive } = useRemoteClient();
+  const { playlistList, mediaList, sendCommand, currentLive } = useRemoteClient(
+    useShallow((s) => ({
+      playlistList: s.playlistList,
+      mediaList: s.mediaList,
+      sendCommand: s.sendCommand,
+      currentLive: s.currentLive,
+    })),
+  );
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
 
   if (!open) return null;
@@ -29,7 +37,7 @@ export function MobilePlaylistsSheet({ open, onClose }: MobilePlaylistsSheetProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center">
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center">
       <div className="w-full max-w-lg bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-2xl max-h-[82vh] flex flex-col overflow-hidden shadow-2xl">
         <div className="p-4 border-b border-border/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
