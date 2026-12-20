@@ -1,5 +1,5 @@
 import { supabase, catalogSupabase } from "../supabase";
-import { get, set } from "idb-keyval";
+import { get, set, del } from "idb-keyval";
 import { logger } from "@/lib/logger";
 
 let resolvedBibleClient: typeof supabase | null = null;
@@ -25,9 +25,48 @@ const cache: Partial<Record<BibleLang, BibleData>> = {};
 const inflight: Partial<Record<BibleLang, Promise<BibleData>>> = {};
 
 const CACHE_KEYS: Record<BibleLang, string> = {
+  en: "vision_bible_en_v3",
+  ta: "vision_bible_ta_v3",
+};
+
+const LEGACY_CACHE_KEYS: Record<BibleLang, string> = {
   en: "vision_bible_en_v2",
   ta: "vision_bible_ta_v2",
 };
+
+const zeroIndexedCache: Partial<Record<BibleLang, boolean>> = {};
+
+async function detectZeroIndexed(
+  client: typeof supabase,
+  lang: BibleLang,
+  tableName: string,
+  sampleRows?: any[],
+): Promise<boolean> {
+  if (zeroIndexedCache[lang] !== undefined) return zeroIndexedCache[lang]!;
+  if (sampleRows && sampleRows.length > 0) {
+    for (const row of sampleRows) {
+      if (Number(row.book) === 0) {
+        zeroIndexedCache[lang] = true;
+        return true;
+      }
+    }
+  }
+  try {
+    const { data, error } = await client
+      .from(tableName)
+      .select("book")
+      .eq("book", 0)
+      .limit(1);
+    if (!error && data && data.length > 0) {
+      zeroIndexedCache[lang] = true;
+      return true;
+    }
+  } catch {
+    // Fall back to 1-indexed assumption only if probe fails
+  }
+  zeroIndexedCache[lang] = false;
+  return false;
+}
 
 const progressListeners = new Set<() => void>();
 export function subscribeBibleProgress(fn: () => void): () => void {
@@ -63,12 +102,16 @@ export async function loadBible(lang: BibleLang): Promise<BibleData> {
   if (inflight[lang]) return inflight[lang]!;
 
   const cacheKey = CACHE_KEYS[lang];
+  const legacyKey = LEGACY_CACHE_KEYS[lang];
 
   const p = (async () => {
     try {
+      // Remove legacy v2 cache which could contain shifted book indices from batch-level detection
+      void del(legacyKey).catch(() => {});
+
       // 1. Try IndexedDB first for instant local load
       const cachedData = await get<BibleData>(cacheKey);
-      if (cachedData && cachedData.length > 0) {
+      if (cachedData && cachedData.length >= 66) {
         cache[lang] = cachedData;
         delete inflight[lang];
         logger.info(`[Bible] Loaded ${lang.toUpperCase()} Bible instantly from IndexedDB`);
@@ -99,27 +142,6 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
   logger.info(`[Bible] Loading initial batch of ${lang.toUpperCase()} Bible from Supabase…`);
 
   const bibleData: BibleData = [];
-
-  const populateRows = (rows: any[]) => {
-    let isZeroIndexed = false;
-    for (const row of rows) {
-      if (Number(row.book) === 0) {
-        isZeroIndexed = true;
-        break;
-      }
-    }
-
-    for (const row of rows) {
-      const b = isZeroIndexed ? Number(row.book) : Number(row.book) - 1;
-      const c = Number(row.chapter) - 1;
-      const v = Number(row.versecount) - 1;
-
-      if (!bibleData[b]) bibleData[b] = [];
-      if (!bibleData[b][c]) bibleData[b][c] = [];
-      bibleData[b][c][v] = row.verse;
-    }
-  };
-
   const client = await getBibleClient(tableName);
 
   // Step A: Fast initial batch of 1,000 verses (matches Supabase PostgREST max-rows limit)
@@ -133,26 +155,41 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
 
   if (initialErr) throw initialErr;
 
+  // Detect 0-indexed vs 1-indexed schema ONCE for the entire table (never per-batch!)
+  const isZeroIndexed = await detectZeroIndexed(client, lang, tableName, initialRows ?? undefined);
+
+  const populateRows = (rows: any[]) => {
+    for (const row of rows) {
+      const b = isZeroIndexed ? Number(row.book) : Number(row.book) - 1;
+      const c = Number(row.chapter) - 1;
+      const v = Number(row.versecount) - 1;
+      if (b < 0 || c < 0 || v < 0) continue;
+
+      if (!bibleData[b]) bibleData[b] = [];
+      if (!bibleData[b][c]) bibleData[b][c] = [];
+      bibleData[b][c][v] = row.verse;
+    }
+  };
+
   if (initialRows) {
     populateRows(initialRows);
   }
 
   cache[lang] = bibleData;
 
-  // Step B: Progressively stream the remaining verses in non-blocking 1,000-row slices
+  // Step B: Progressively stream all remaining verses in non-blocking 1,000-row slices
   void (async () => {
     try {
-      const total = 31102;
       const pageSize = 1000;
-      const startPage = 1; // continue right after 0..999
-      const totalPages = Math.ceil(total / pageSize);
+      let page = 1; // continue right after 0..999
+      let hadError = false;
 
-      for (let page = startPage; page < totalPages; page++) {
+      while (initialRows && initialRows.length === pageSize) {
         // Yield to browser main thread between network fetches
         await new Promise((r) => setTimeout(r, 70));
 
         const start = page * pageSize;
-        const end = Math.min(start + pageSize - 1, total - 1);
+        const end = start + pageSize - 1;
 
         const { data: batch, error } = await client
           .from(tableName)
@@ -163,19 +200,25 @@ async function progressiveFetchBibleFromSupabase(lang: BibleLang, cacheKey: stri
           .range(start, end);
 
         if (error) {
+          hadError = true;
           logger.warn(`[Bible] Error streaming batch ${page}:`, error);
+          page += 1;
+          if (page > 60) break;
           continue;
         }
 
-        if (batch && batch.length > 0) {
-          populateRows(batch);
-        }
+        if (!batch || batch.length === 0) break;
+        populateRows(batch);
+        if (batch.length < pageSize) break;
+        page += 1;
       }
 
-      // Persist complete Bible to IndexedDB for instant future reloads
-      await set(cacheKey, bibleData);
+      // Persist complete Bible to IndexedDB only when all batches succeeded
+      if (!hadError && bibleData.length >= 66) {
+        await set(cacheKey, bibleData);
+        logger.info(`[Bible] Complete ${lang.toUpperCase()} Bible cached to IndexedDB`);
+      }
       notifyBibleProgress();
-      logger.info(`[Bible] Complete ${lang.toUpperCase()} Bible cached to IndexedDB`);
     } catch (streamErr) {
       logger.warn("[Bible] Background stream error:", streamErr);
     }
@@ -198,24 +241,14 @@ export async function ensureChapterLoaded(lang: BibleLang, book: number, chapter
   const tableName = lang === "en" ? "english_bible" : "tamil_bible";
   try {
     const client = await getBibleClient(tableName);
-    // Support both 0-indexed (0..65) and 1-indexed (1..66) book schemas
-    const { data, error } = await client
+    const isZeroIndexed = await detectZeroIndexed(client, lang, tableName);
+    const dbBook = isZeroIndexed ? book : book + 1;
+    const { data: rows, error } = await client
       .from(tableName)
       .select("book, chapter, versecount, verse")
-      .eq("book", book)
+      .eq("book", dbBook)
       .eq("chapter", chapter)
       .order("versecount", { ascending: true });
-
-    let rows = data;
-    if (!error && (!rows || rows.length === 0)) {
-      const fallbackRes = await client
-        .from(tableName)
-        .select("book, chapter, versecount, verse")
-        .eq("book", book + 1)
-        .eq("chapter", chapter)
-        .order("versecount", { ascending: true });
-      rows = fallbackRes.data;
-    }
 
     if (error || !rows || !rows.length) return;
 
