@@ -5,7 +5,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { buildSong, loadSongs, setUserSongs, getSongs, type Song } from "./loader";
+import { buildSong, loadSongs, setUserSongs, getSongs, upsertSongInCacheAndDb, type Song } from "./loader";
 import { updateSearchIndex, removeSearchIndex, markSearchIndexUpdated } from "./search";
 import { updateWorkerSong, removeWorkerSong } from "./use-song-search-worker";
 
@@ -52,8 +52,18 @@ function syncUserSongs(list: PersistedUserSong[]) {
   setUserSongs(list.map((u) => buildSong({ ...u, userCreated: true })));
 }
 
-// IDs for user songs start way above any library id to avoid collisions.
-const USER_ID_BASE = 9_000_000;
+// IDs for user songs start way above any library id and stay within 32-bit signed INTEGER range.
+const USER_ID_BASE = 10_000_000;
+
+function generateGlobalSongId(existing: PersistedUserSong[]): number {
+  const used = new Set(existing.map((x) => x.id));
+  // Fits comfortably in PostgreSQL INTEGER (<= 2,147,483,647) while avoiding cross-device collisions
+  let candidate = USER_ID_BASE + Math.floor((Date.now() % 1_000_000) * 1000 + Math.random() * 1000);
+  while (used.has(candidate)) {
+    candidate += 1;
+  }
+  return candidate;
+}
 
 export const useSongsStore = create<SongStore>()(
   persist(
@@ -113,7 +123,7 @@ export const useSongsStore = create<SongStore>()(
         }
       },
       addUserSong: (s) => {
-        const id = get().userSongs.reduce((m, x) => Math.max(m, x.id), USER_ID_BASE) + 1;
+        const id = generateGlobalSongId(get().userSongs);
         const next = [{ ...s, id }, ...get().userSongs];
         set({ userSongs: next });
         const newSong = buildSong({ ...s, id, userCreated: true });
@@ -121,6 +131,7 @@ export const useSongsStore = create<SongStore>()(
         updateSearchIndex(newSong);
         markSearchIndexUpdated(getSongs() || []);
         updateWorkerSong(newSong);
+        void upsertSongInCacheAndDb({ id, title: s.title, content: s.content, scale: s.scale, userCreated: true });
         return id;
       },
       upsertUserSong: (s) => {
@@ -131,6 +142,7 @@ export const useSongsStore = create<SongStore>()(
         updateSearchIndex(updatedSong);
         markSearchIndexUpdated(getSongs() || []);
         updateWorkerSong(updatedSong);
+        void upsertSongInCacheAndDb({ id: s.id, title: s.title, content: s.content, scale: s.scale, userCreated: true });
       },
       updateUserSong: (id, patch) => {
         const current = get().userSongs.find((u) => u.id === id);
@@ -143,6 +155,13 @@ export const useSongsStore = create<SongStore>()(
         updateSearchIndex(updatedSong);
         markSearchIndexUpdated(getSongs() || []);
         updateWorkerSong(updatedSong);
+        void upsertSongInCacheAndDb({
+          id: updated.id,
+          title: updated.title,
+          content: updated.content,
+          scale: updated.scale,
+          userCreated: true,
+        });
       },
       removeUserSong: (id) => {
         const next = get().userSongs.filter((u) => u.id !== id);

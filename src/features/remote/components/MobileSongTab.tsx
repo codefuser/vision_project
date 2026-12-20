@@ -60,6 +60,8 @@ export function MobileSongTab() {
     selectedSongId,
     setSelectedSongId,
     selectedSongData,
+    remoteControlMode,
+    status,
     requestSongSearch,
     requestSongSlides,
   } = useRemoteClient();
@@ -94,13 +96,21 @@ export function MobileSongTab() {
 
   // Search or load laptop-aligned initial list (Recent -> Mine -> Library)
   useEffect(() => {
+    if (status !== "connected") return;
     let active = true;
     const q = debouncedQuery.trim();
 
     async function performSearch() {
       setLoading(true);
       try {
-        const results = await requestSongSearch(q, filter);
+        let results = await requestSongSearch(q, filter);
+        // If initial browse returned empty while host is finishing startup, retry once shortly after
+        if (active && !q && filter === "all" && results.length === 0) {
+          await new Promise((r) => setTimeout(r, 900));
+          if (active) {
+            results = await requestSongSearch(q, filter);
+          }
+        }
         if (active) {
           setSongs(results as RemoteSong[]);
         }
@@ -115,16 +125,31 @@ export function MobileSongTab() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, filter, listRefreshKey, requestSongSearch]);
+  }, [debouncedQuery, filter, listRefreshKey, requestSongSearch, status]);
+
+  // Prefetch slides for the top 3 recent/visible songs so tapping opens them instantly
+  useEffect(() => {
+    if (debouncedQuery.trim() || songs.length === 0) return;
+    const timer = setTimeout(() => {
+      for (const s of songs.slice(0, 3)) {
+        if (!s.slides || s.slides.length === 0) {
+          void requestSongSlides(s.id).catch(() => {});
+        }
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [debouncedQuery, songs, requestSongSlides]);
 
   const [activeSong, setActiveSong] = useState<RemoteSong | null>(null);
   // Tracks the last host-pushed song ID that was auto-opened (or explicitly backed out of)
   // so subsequent STATE_SYNC packets don't force the user back into a song after pressing Back.
   const lastAutoOpenedSongIdRef = useRef<number | null>(null);
+  const lastUserSelectAtRef = useRef<number>(0);
 
   const openSongView = useCallback(
     (song: RemoteSong) => {
       lastAutoOpenedSongIdRef.current = song.id;
+      lastUserSelectAtRef.current = Date.now();
       setActiveSong(song);
       setSelectedSongId(song.id);
       if (currentLive?.type === "song_slide" && currentLive.metadata?.songId === song.id) {
@@ -153,13 +178,17 @@ export function MobileSongTab() {
     [currentLive, filter, query, requestSongSlides, setSelectedSongId],
   );
 
-  // Auto-open slide view only when the host switches to a different song ID
+  // Auto-open slide view only in Sync ("full") mode when the host switches to a different song ID.
+  // In Solo mode, phone navigation stays independent from the laptop's selected song.
   useEffect(() => {
+    if (remoteControlMode !== "full") return;
     if (!selectedSongData) {
       lastAutoOpenedSongIdRef.current = null;
       return;
     }
     if (selectedSongData.id === lastAutoOpenedSongIdRef.current) return;
+    // Ignore stale in-flight host syncs for 1.5s right after the user taps a song on the phone
+    if (Date.now() - lastUserSelectAtRef.current < 1500) return;
     lastAutoOpenedSongIdRef.current = selectedSongData.id;
     setActiveSong({
       id: selectedSongData.id,
@@ -167,7 +196,7 @@ export function MobileSongTab() {
       slides: selectedSongData.slides,
       scale: selectedSongData.scale,
     });
-  }, [selectedSongData]);
+  }, [selectedSongData, remoteControlMode]);
 
   // Slide view is driven strictly by activeSong so pressing Back always returns to search
   const selectedSong = activeSong;
@@ -455,7 +484,9 @@ export function MobileSongTab() {
             const isLive =
               (optimisticLiveSlide !== null && optimisticLiveSlide.songId === song.id) ||
               (currentLive?.type === "song_slide" &&
-                (currentLive.metadata?.songId === song.id || currentLive.title.includes(song.title)));
+                (currentLive.metadata?.songId != null
+                  ? currentLive.metadata.songId === song.id
+                  : currentLive.title === song.title));
 
             return (
               <div

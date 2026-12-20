@@ -276,3 +276,11 @@ CREATE POLICY "Public english_bible read" ON public.english_bible
 DROP POLICY IF EXISTS "Public songs read" ON public.songs;
 CREATE POLICY "Public songs read" ON public.songs
   FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public songs insert" ON public.songs;
+CREATE POLICY "Public songs insert" ON public.songs
+  FOR INSERT WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public songs update" ON public.songs;
+CREATE POLICY "Public songs update" ON public.songs
+  FOR UPDATE USING (true) WITH CHECK (true);

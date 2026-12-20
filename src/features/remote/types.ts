@@ -86,8 +86,24 @@ export interface RemoteHostSyncState {
     type: "image" | "video";
     durationMs?: number;
     thumbnailUrl?: string;
+    folderId?: string | null;
+    folderName?: string;
+  }>;
+  mediaFolders?: Array<{
+    id: string;
+    name: string;
   }>;
   mediaThumbnails?: Record<string, string>;
+  playlistList?: Array<{
+    id: string;
+    name: string;
+    items: Array<{
+      id: string;
+      mediaId: string;
+      label?: string;
+      notes?: string;
+    }>;
+  }>;
   textList: Array<{
     id: string;
     title: string;
@@ -176,6 +192,11 @@ export type RemoteCommandAction =
   | {
       action: "PROJECT_MEDIA";
       mediaId: string;
+    }
+  | {
+      action: "PROJECT_PLAYLIST_ITEM";
+      playlistId: string;
+      startIndex: number;
     }
   | {
       action: "PROJECT_TEXT";
@@ -305,6 +326,25 @@ export interface RemoteHeartbeatPayload {
   sessionId: string;
 }
 
+export interface RemoteRtcOfferPayload {
+  type: "RTC_OFFER";
+  clientId: string;
+  sdp: RTCSessionDescriptionInit;
+}
+
+export interface RemoteRtcAnswerPayload {
+  type: "RTC_ANSWER";
+  clientId: string;
+  sdp: RTCSessionDescriptionInit;
+}
+
+export interface RemoteRtcIcePayload {
+  type: "RTC_ICE";
+  clientId: string;
+  from: "host" | "client";
+  candidate: RTCIceCandidateInit;
+}
+
 export type RemoteBroadcastMessage =
   | RemoteAuthRequestPayload
   | RemoteAuthResumePayload
@@ -314,6 +354,9 @@ export type RemoteBroadcastMessage =
   | RemoteSessionEndedPayload
   | RemoteCommandPayload
   | RemoteHeartbeatPayload
+  | RemoteRtcOfferPayload
+  | RemoteRtcAnswerPayload
+  | RemoteRtcIcePayload
   | RemoteSongSearchResultsPayload
   | RemoteSongSlidesPayload
   | RemoteVerseSearchResultsPayload

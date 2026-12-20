@@ -19,7 +19,7 @@ import { triggerHostLiveBroadcast } from "@/features/live-qr/live-qr-host.store"
 import { projectVerse } from "@/projection/adapters/bible.adapter";
 import { projectVerseAt } from "@/lib/bible/project-ref";
 import { projectSongSlide } from "@/projection/adapters/song.adapter";
-import { projectMediaById } from "@/projection/adapters/media.adapter";
+import { projectMediaById, projectPlaylistById } from "@/projection/adapters/media.adapter";
 import { projectTextSlide } from "@/projection/adapters/text.adapter";
 import { useWorkspace, type WorkspaceTab } from "@/features/workspace/workspace.store";
 import { useBibleStore } from "@/lib/bible/store";
@@ -84,6 +84,60 @@ function readPersistedHostSession(): { session: RemoteSession; tokens: string[] 
     // Ignore
   }
   return null;
+}
+
+let lastBroadcastVerseChapterKey = "";
+const hostPeers = new Map<string, { pc: RTCPeerConnection; dc?: RTCDataChannel }>();
+
+function closeAllHostPeers() {
+  for (const [, peer] of hostPeers) {
+    try {
+      peer.dc?.close();
+    } catch {
+      // Ignore
+    }
+    try {
+      peer.pc.close();
+    } catch {
+      // Ignore
+    }
+  }
+  hostPeers.clear();
+}
+
+function sendViaOpenPeers(payload: unknown): boolean {
+  let sent = false;
+  const serialized = JSON.stringify(payload);
+  for (const [, peer] of hostPeers) {
+    if (peer.dc?.readyState === "open") {
+      try {
+        peer.dc.send(serialized);
+        sent = true;
+      } catch {
+        // Fallback to Supabase Realtime
+      }
+    }
+  }
+  return sent;
+}
+
+function sendReplyToClient(channel: RealtimeChannel, clientId: string | undefined, payload: unknown) {
+  if (clientId) {
+    const peer = hostPeers.get(clientId);
+    if (peer?.dc?.readyState === "open") {
+      try {
+        peer.dc.send(JSON.stringify(payload));
+        return;
+      } catch {
+        // Fallback to Supabase Realtime
+      }
+    }
+  }
+  void channel.send({
+    type: "broadcast",
+    event: "msg",
+    payload: payload as any,
+  });
 }
 
 export function mapLaptopToRemoteTab(t: WorkspaceTab): ActiveRemoteTab {
@@ -327,8 +381,9 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
       connectedDevices: [],
     };
 
-    // Clean up previous channel if any
+    // Clean up previous channel(s) if any
     const prevChannel = get().channel;
+    closeAllHostPeers();
     if (prevChannel) {
       try {
         await supabase.removeChannel(prevChannel);
@@ -336,8 +391,27 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
         logger.warn("Error removing previous channel", e);
       }
     }
+    for (const ch of supabase.getChannels()) {
+      if (ch.topic.includes(CHANNEL_PREFIX)) {
+        try {
+          await supabase.removeChannel(ch);
+        } catch {
+          // Ignore stale cleanup error
+        }
+      }
+    }
 
-    const channel = createHostChannel(newSession, get, set);
+    let resolveSubscribed: (() => void) | null = null;
+    const subscribedPromise = new Promise<void>((resolve) => {
+      resolveSubscribed = resolve;
+      setTimeout(resolve, 2500);
+    });
+
+    const channel = createHostChannel(newSession, get, set, () => {
+      resolveSubscribed?.();
+      resolveSubscribed = null;
+    });
+    lastBroadcastVerseChapterKey = "";
 
     // Pre-warm songs, worker index, and bible datasets in background for instant search on mobile
     loadSongs()
@@ -349,6 +423,7 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
     const emptyTokens = new Set<string>();
     persistHostSession(newSession, emptyTokens);
     set({ session: newSession, channel, tokens: emptyTokens });
+    await subscribedPromise;
     return newSession;
   },
 
@@ -389,6 +464,8 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
 
   endSession: async () => {
     const ch = get().channel;
+    closeAllHostPeers();
+    lastBroadcastVerseChapterKey = "";
     if (ch) {
       try {
         await ch.send({
@@ -399,6 +476,15 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
         await supabase.removeChannel(ch);
       } catch (e) {
         logger.warn("Error terminating remote channel", e);
+      }
+    }
+    for (const stale of supabase.getChannels()) {
+      if (stale.topic.includes(CHANNEL_PREFIX)) {
+        try {
+          await supabase.removeChannel(stale);
+        } catch {
+          // Ignore
+        }
       }
     }
     persistHostSession(null, new Set());
@@ -425,17 +511,19 @@ export const useHostRemote = create<HostRemoteState>((set, get) => ({
   },
 
   broadcastDelta: async (delta: Partial<RemoteHostSyncState>) => {
+    const payload = {
+      type: "STATE_DELTA",
+      origin: "host" as const,
+      delta,
+    };
+    sendViaOpenPeers(payload);
     const ch = get().channel;
     if (!ch) return;
     try {
       await ch.send({
         type: "broadcast",
         event: "msg",
-        payload: {
-          type: "STATE_DELTA",
-          origin: "host",
-          delta,
-        },
+        payload,
       });
     } catch (e) {
       logger.warn("broadcastDelta error", e);
@@ -582,16 +670,24 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
   // Recent Bible verses (max 20)
   const recentVerses = useBibleRecent.getState().items.slice(0, 20);
 
-  // Load media items from Dexie (lightweight metadata for fast sync)
+  // Load media items + folders from Dexie (lightweight metadata for fast sync)
   let mediaList: RemoteHostSyncState["mediaList"] = [];
+  let mediaFolders: RemoteHostSyncState["mediaFolders"] = [];
   const mediaThumbnails: Record<string, string> = {};
   try {
-    const records = await db().media.orderBy("createdAt").reverse().limit(60).toArray();
+    const [records, folders] = await Promise.all([
+      db().media.orderBy("createdAt").reverse().limit(60).toArray(),
+      db().folders.toArray(),
+    ]);
+    const folderMap = new Map(folders.map((f) => [f.id, f.name]));
+    mediaFolders = folders.map((f) => ({ id: f.id, name: f.name }));
     mediaList = records.map((m) => ({
       id: m.id,
       name: m.name,
       type: m.type,
       durationMs: m.durationMs,
+      folderId: m.folderId ?? null,
+      folderName: m.folderId ? folderMap.get(m.folderId) : undefined,
     }));
 
     // Include pre-cached thumbnails in initial sync up to 35KB for immediate render
@@ -607,6 +703,24 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
     }
   } catch (err) {
     logger.warn("Failed to load media for remote sync", err);
+  }
+
+  // Load Service Playlists from Dexie (lightweight cue list for mobile service control)
+  let playlistList: RemoteHostSyncState["playlistList"] = [];
+  try {
+    const playlists = await db().playlists.orderBy("updatedAt").reverse().limit(15).toArray();
+    playlistList = playlists.map((p) => ({
+      id: p.id,
+      name: p.name,
+      items: p.items.slice(0, 40).map((it) => ({
+        id: it.id,
+        mediaId: it.mediaId,
+        label: it.label,
+        notes: it.notes,
+      })),
+    }));
+  } catch (err) {
+    logger.warn("Failed to load playlists for remote sync", err);
   }
 
   // Load text items from store (trimmed to keep broadcast message well under 128KB)
@@ -663,7 +777,9 @@ async function buildSyncState(): Promise<RemoteHostSyncState> {
     recentHistory,
     recentVerses,
     mediaList,
+    mediaFolders,
     mediaThumbnails,
+    playlistList,
     textList,
   };
 }
@@ -699,6 +815,7 @@ function createHostChannel(
   set: (
     partial: Partial<HostRemoteState> | ((state: HostRemoteState) => Partial<HostRemoteState>),
   ) => void,
+  onSubscribed?: () => void,
 ): RealtimeChannel {
   const sessionId = session.sessionId;
   const channelName = `${CHANNEL_PREFIX}${sessionId}`;
@@ -721,6 +838,8 @@ function createHostChannel(
       text,
     });
   };
+
+  let handleCommandMessageRef: ((msg: Extract<RemoteBroadcastMessage, { type: "COMMAND" }>) => Promise<void>) | null = null;
 
   channel.on("broadcast", { event: "msg" }, async (payload) => {
     const msg = payload.payload as RemoteBroadcastMessage;
@@ -775,18 +894,30 @@ function createHostChannel(
           toast.success(`Remote Connected: ${newDevice.name}`);
 
           try {
-            const syncState = await buildSyncState();
-            const sendRes = await channel.send({
+            const fullSyncState = await buildSyncState();
+            // Omit thumbnails from AUTH_RESPONSE so the handshake stays <15KB & instantaneous;
+            // broadcastMediaThumbnails() streams thumbnails 250ms later.
+            const { mediaThumbnails: _omitThumbs, ...syncState } = fullSyncState;
+            const authPayload = {
+              type: "AUTH_RESPONSE" as const,
+              clientNonce,
+              success: true,
+              sessionToken: token,
+              syncState,
+            };
+            let sendRes = await channel.send({
               type: "broadcast",
               event: "msg",
-              payload: {
-                type: "AUTH_RESPONSE",
-                clientNonce,
-                success: true,
-                sessionToken: token,
-                syncState,
-              },
+              payload: authPayload,
             });
+            if (sendRes !== "ok") {
+              await new Promise((r) => setTimeout(r, 250));
+              sendRes = await channel.send({
+                type: "broadcast",
+                event: "msg",
+                payload: authPayload,
+              });
+            }
             logger.info(`AUTH_RESPONSE broadcast status: ${sendRes}`);
 
             setTimeout(() => {
@@ -858,7 +989,8 @@ function createHostChannel(
         set({ session: nextSession });
 
         try {
-          const syncState = await buildSyncState();
+          const fullSyncState = await buildSyncState();
+          const { mediaThumbnails: _omitThumbs, ...syncState } = fullSyncState;
           await channel.send({
             type: "broadcast",
             event: "msg",
@@ -879,8 +1011,84 @@ function createHostChannel(
         break;
       }
 
+      case "RTC_OFFER": {
+        const { clientId, sdp } = msg;
+        if (typeof RTCPeerConnection === "undefined") break;
+        const prev = hostPeers.get(clientId);
+        if (prev) {
+          try { prev.dc?.close(); } catch {}
+          try { prev.pc.close(); } catch {}
+        }
+        try {
+          const pc = new RTCPeerConnection({
+            iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+          });
+          hostPeers.set(clientId, { pc });
+          pc.onicecandidate = (ev) => {
+            if (ev.candidate) {
+              void channel.send({
+                type: "broadcast",
+                event: "msg",
+                payload: {
+                  type: "RTC_ICE",
+                  clientId,
+                  from: "host",
+                  candidate: ev.candidate.toJSON(),
+                },
+              });
+            }
+          };
+          pc.ondatachannel = (ev) => {
+            const dc = ev.channel;
+            const entry = hostPeers.get(clientId);
+            if (entry) entry.dc = dc;
+            dc.onmessage = (mEv) => {
+              try {
+                const parsed = JSON.parse(String(mEv.data)) as RemoteBroadcastMessage;
+                if (parsed?.type === "COMMAND" && handleCommandMessageRef) {
+                  void handleCommandMessageRef(parsed);
+                }
+              } catch {
+                // Ignore malformed peer packet
+              }
+            };
+          };
+          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          void channel.send({
+            type: "broadcast",
+            event: "msg",
+            payload: {
+              type: "RTC_ANSWER",
+              clientId,
+              sdp: pc.localDescription ?? answer,
+            },
+          });
+        } catch (rtcErr) {
+          logger.warn("Host WebRTC offer handling failed", rtcErr);
+        }
+        break;
+      }
+
+      case "RTC_ICE": {
+        if (msg.from !== "client") break;
+        const entry = hostPeers.get(msg.clientId);
+        if (entry?.pc && msg.candidate) {
+          try {
+            await entry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } catch {
+            // Ignore late ICE
+          }
+        }
+        break;
+      }
+
       case "COMMAND": {
-        const { sessionToken, command, clientId } = msg;
+        const handleCommandMessage = (handleCommandMessageRef = async (
+          cmdMsg: Extract<RemoteBroadcastMessage, { type: "COMMAND" }>,
+        ) => {
+        const { sessionToken, command, clientId } = cmdMsg;
         if (!get().tokens.has(sessionToken)) {
           logger.warn("Remote command rejected: invalid session token", clientId);
           return;
@@ -1258,15 +1466,20 @@ function createHostChannel(
               triggerHostLiveBroadcast();
 
               if (content) {
-                let verseDataPayload: RemoteHostSyncState["selectedVerseData"] = null;
-                if (verseBook !== undefined && verseChapter !== undefined) {
+                const chapterKey =
+                  verseBook !== undefined && verseChapter !== undefined
+                    ? `${verseLang}:${verseBook}:${verseChapter}`
+                    : "";
+                let verseDataPayload: RemoteHostSyncState["selectedVerseData"] | undefined = undefined;
+                if (chapterKey && chapterKey !== lastBroadcastVerseChapterKey) {
                   let bibleData = getBible(verseLang);
                   if (!bibleData) bibleData = await loadBible(verseLang);
-                  const chapterVerses = bibleData?.[verseBook]?.[verseChapter - 1];
+                  const chapterVerses = bibleData?.[verseBook!]?.[verseChapter! - 1];
                   if (chapterVerses && chapterVerses.length > 0) {
+                    lastBroadcastVerseChapterKey = chapterKey;
                     verseDataPayload = {
-                      book: verseBook,
-                      chapter: verseChapter,
+                      book: verseBook!,
+                      chapter: verseChapter!,
                       lang: verseLang,
                       verses: chapterVerses,
                     };
@@ -1281,8 +1494,8 @@ function createHostChannel(
                     details: (content.body as any)?.text?.slice(0, 300),
                     metadata: content.metadata as any,
                   },
-                  selectedVerseData: verseDataPayload,
-                  recentVerses: useBibleRecent.getState().items.slice(0, 20),
+                  ...(verseDataPayload !== undefined ? { selectedVerseData: verseDataPayload } : {}),
+                  recentVerses: useBibleRecent.getState().items.slice(0, 12),
                   blackScreen: false,
                 });
                 suppressNextDebouncedSync();
@@ -1291,6 +1504,8 @@ function createHostChannel(
             }
 
             case "PROJECT_SONG_SLIDE": {
+              const content = projectSongSlide(command.input);
+              triggerHostLiveBroadcast();
               useSongsStore.getState().touchUserSong(command.input.songId);
               useSongsRecent.getState().push({
                 songId: command.input.songId,
@@ -1298,8 +1513,6 @@ function createHostChannel(
                 title: command.input.title,
                 preview: truncateGraphemes(command.input.text, 80),
               });
-              const content = projectSongSlide(command.input);
-              triggerHostLiveBroadcast();
               void get().broadcastDelta({
                 currentLive: {
                   id: content.id,
@@ -1319,6 +1532,24 @@ function createHostChannel(
 
             case "PROJECT_MEDIA": {
               const content = await projectMediaById(command.mediaId);
+              triggerHostLiveBroadcast();
+              if (content) {
+                void get().broadcastDelta({
+                  currentLive: {
+                    id: content.id,
+                    title: content.title,
+                    type: content.type,
+                    metadata: content.metadata as any,
+                  },
+                  blackScreen: false,
+                });
+                suppressNextDebouncedSync();
+              }
+              break;
+            }
+
+            case "PROJECT_PLAYLIST_ITEM": {
+              const content = await projectPlaylistById(command.playlistId, command.startIndex);
               triggerHostLiveBroadcast();
               if (content) {
                 void get().broadcastDelta({
@@ -1466,6 +1697,8 @@ function createHostChannel(
         } catch (err) {
           logger.error("Failed to execute remote command", err);
         }
+        });
+        await handleCommandMessage(msg);
         break;
       }
 
@@ -1484,6 +1717,22 @@ function createHostChannel(
 
   channel.subscribe((status) => {
     logger.info(`Host remote channel [${channelName}] status: ${status}`);
+    if (status === "SUBSCRIBED") {
+      onSubscribed?.();
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      const cur = get();
+      if (cur.session?.sessionId === sessionId && cur.channel === channel) {
+        setTimeout(() => {
+          const latest = get();
+          if (latest.session?.sessionId === sessionId && latest.channel === channel) {
+            logger.info(`Re-subscribing host remote channel [${channelName}] after ${status}`);
+            const nextChannel = createHostChannel(latest.session, get, set);
+            set({ channel: nextChannel });
+            void supabase.removeChannel(channel).catch(() => {});
+          }
+        }, 1500);
+      }
+    }
   });
 
   return channel;

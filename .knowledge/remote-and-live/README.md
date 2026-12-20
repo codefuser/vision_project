@@ -90,10 +90,14 @@ The mobile remote app is optimized for single-thumb smartphone operation during 
 | Invariant | Detail |
 |---|---|
 | `selectedSongData` in `RemoteHostSyncState` | Carries `{ id, title, slides[], scale? }` — always populated when `selectedSongId` is set and songs are loaded |
-| `selectedVerseData` in `RemoteHostSyncState` | Carries `{ book, chapter, lang, verses[] }` — populated from `PROJECT_VERSE` fast delta AND `buildSyncState()` when `currentLive` is `bible_verse` |
+| `PROJECT_VERSE` chapter delta dedup | `lastBroadcastVerseChapterKey` ensures `selectedVerseData` (full chapter verses) is only included in `STATE_DELTA` when the chapter changes, keeping same-chapter verse taps `<1KB` |
+| WebRTC P2P LAN DataChannel | `RTC_OFFER`/`RTC_ANSWER`/`RTC_ICE` negotiate a direct `RTCDataChannel` (`vp-remote`) over Supabase Realtime signaling; when open, commands & replies travel over LAN (`<5ms`) with automatic Supabase fallback |
+| Service Playlists & Media Folders | `buildSyncState()` syncs `mediaFolders` + `playlistList` (`MobilePlaylistsSheet.tsx` + `PROJECT_PLAYLIST_ITEM`) |
+| Song DB Upsert Sync | `upsertSongInCacheAndDb()` in `src/lib/songs/loader.ts` persists new/edited songs from `useSongsStore` to IndexedDB and Supabase `public.songs` |
+| Session Reconnect Resilience | `startSession()`/`endSession()` sweep stale `vp_remote_*` channels and await host subscription; `AUTH_RESPONSE` omits `mediaThumbnails` (`<15KB` handshake); client retries `AUTH_REQUEST`/`AUTH_RESUME` every 2.5s until response or 15s timeout |
 | `suppressNextDebouncedSync(ms)` | Must be called after every `PROJECT_*` `broadcastDelta()` in the host COMMAND handler |
 | `debouncedSync` coalesces 3 listeners | `projectionEngine.onAny`, `CONTENT_PROJECTED`, `useProjection.subscribe` — all share one 50ms debouncer |
-| `MobileSongTab` auto-opens slide view | `useEffect([selectedSongData])` auto-sets `activeSong` only when `selectedSongData.id !== lastAutoOpenedSongIdRef.current`, so tapping Back never gets overridden by subsequent `STATE_SYNC` packets; `selectedSong` renders strictly from `activeSong` |
+| `MobileSongTab` auto-opens slide view | `useEffect([selectedSongData, remoteControlMode])` auto-sets `activeSong` **only in Sync (`"full"`) mode** when `selectedSongData.id !== lastAutoOpenedSongIdRef.current` and outside the 1.5s post-tap guard (`lastUserSelectAtRef`), so Solo mode and newly tapped songs are never hijacked back to the laptop's song by `STATE_SYNC` |
 | `MobileVerseTab` auto-navigates on verse project | `useEffect([currentLive, debouncedQuery])` sets `activeBook`+`activeChapter` when `currentLive.type === "bible_verse"` and not actively searching |
 | `MobileVerseTab` skips GET_CHAPTER_VERSES | `useEffect([selectedVerseData])` populates `chapterVerses` directly; chapter load effect short-circuits when `selectedVerseData` matches current book+chapter |
 | `song-search.worker.ts` queryCache guard | Never cache search results while `isIndexing === true` and call `clearQueryCache()` upon `INDEXED_COMPLETE` so early partial/empty Tanglish queries don't poison the cache |

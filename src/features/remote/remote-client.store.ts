@@ -41,6 +41,83 @@ const chapterCache = new Map<string, string[]>();
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempts = 0;
 let isManualDisconnect = false;
+let lastCommandSentAt = 0;
+let clientRtcPc: RTCPeerConnection | null = null;
+let clientRtcDc: RTCDataChannel | null = null;
+
+function closeClientRtcPeer() {
+  if (clientRtcDc) {
+    try { clientRtcDc.close(); } catch {}
+    clientRtcDc = null;
+  }
+  if (clientRtcPc) {
+    try { clientRtcPc.close(); } catch {}
+    clientRtcPc = null;
+  }
+}
+
+function startClientRtcPeer(
+  channel: RealtimeChannel,
+  clientId: string,
+  set: (partial: Partial<RemoteClientState>) => void,
+  onMessage: (msg: RemoteBroadcastMessage) => void,
+) {
+  if (typeof RTCPeerConnection === "undefined") return;
+  closeClientRtcPeer();
+  try {
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    });
+    clientRtcPc = pc;
+    const dc = pc.createDataChannel("vp-remote", { ordered: true });
+    clientRtcDc = dc;
+    dc.onopen = () => {
+      set({ transportKind: "lan" });
+    };
+    dc.onclose = () => {
+      set({ transportKind: "cloud" });
+    };
+    dc.onmessage = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.data)) as RemoteBroadcastMessage;
+        onMessage(parsed);
+      } catch {
+        // Ignore malformed peer packet
+      }
+    };
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        void channel.send({
+          type: "broadcast",
+          event: "msg",
+          payload: {
+            type: "RTC_ICE",
+            clientId,
+            from: "client",
+            candidate: ev.candidate.toJSON(),
+          },
+        });
+      }
+    };
+    void pc
+      .createOffer()
+      .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+      .then((offer) => {
+        void channel.send({
+          type: "broadcast",
+          event: "msg",
+          payload: {
+            type: "RTC_OFFER",
+            clientId,
+            sdp: pc.localDescription ?? offer,
+          },
+        });
+      })
+      .catch(() => {});
+  } catch {
+    closeClientRtcPeer();
+  }
+}
 
 interface SavedRemoteSession {
   sessionId: string;
@@ -153,8 +230,12 @@ interface RemoteClientState {
   recentHistory: RemoteRecentItem[];
   recentVerses: RemoteRecentVerseItem[];
   mediaList: RemoteHostSyncState["mediaList"];
+  mediaFolders: NonNullable<RemoteHostSyncState["mediaFolders"]>;
   mediaThumbnails: Record<string, string>;
+  playlistList: NonNullable<RemoteHostSyncState["playlistList"]>;
   textList: RemoteHostSyncState["textList"];
+  lastLatencyMs: number | null;
+  transportKind: "lan" | "cloud";
 
   // Actions
   setSessionCredentials: (sessionId: string, salt: string) => void;
@@ -228,8 +309,12 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
   recentHistory: [],
   recentVerses: [],
   mediaList: [],
+  mediaFolders: [],
   mediaThumbnails: {},
+  playlistList: [],
   textList: [],
+  lastLatencyMs: null,
+  transportKind: "cloud",
 
   setSessionCredentials: (sessionId, salt) => {
     set({
@@ -386,6 +471,10 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
     const cacheKey = `${filter}::${q.toLowerCase()}`;
     if (q && songSearchCache.has(cacheKey)) {
       return songSearchCache.get(cacheKey)!;
+    }
+
+    if (get().status !== "connected" || !get().channel || !get().sessionToken) {
+      return [];
     }
 
     const requestId = generateRandomId("srch", 6);
@@ -587,13 +676,15 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
       }
     }
 
-    // Gentle haptic feedback if supported
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      try {
-        navigator.vibrate(35);
-      } catch {
-        // Ignore
+    if (action.action.startsWith("PROJECT_")) {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try {
+          navigator.vibrate(15);
+        } catch {
+          // Ignore vibrate errors
+        }
       }
+      lastCommandSentAt = Date.now();
     }
 
     // Instant optimistic state updates on mobile for 0ms response latency
@@ -673,17 +764,28 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
       }
     }
 
+    const commandPayload = {
+      type: "COMMAND",
+      sessionId,
+      sessionToken,
+      clientId,
+      command: action,
+    };
+
+    if (clientRtcDc && clientRtcDc.readyState === "open") {
+      try {
+        clientRtcDc.send(JSON.stringify(commandPayload));
+        return;
+      } catch {
+        // Fall back to Supabase Realtime
+      }
+    }
+
     try {
       await channel.send({
         type: "broadcast",
         event: "msg",
-        payload: {
-          type: "COMMAND",
-          sessionId,
-          sessionToken,
-          clientId,
-          command: action,
-        },
+        payload: commandPayload,
       });
     } catch (err) {
       logger.error("Failed to send command over channel", err);
@@ -692,6 +794,8 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
 
   disconnect: (clearCredentials = false) => {
     isManualDisconnect = true;
+    closeClientRtcPeer();
+    set({ transportKind: "cloud", lastLatencyMs: null });
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -702,6 +806,15 @@ export const useRemoteClient = create<RemoteClientState>((set, get) => ({
         void supabase.removeChannel(ch);
       } catch {
         // Ignore
+      }
+    }
+    for (const stale of supabase.getChannels()) {
+      if (stale.topic.includes(CHANNEL_PREFIX)) {
+        try {
+          void supabase.removeChannel(stale);
+        } catch {
+          // Ignore
+        }
       }
     }
     writeSavedSession(null);
@@ -758,11 +871,21 @@ async function connectChannel(opts: {
   const { mode, sessionId, salt, clientId, clientNonce, authProof, sessionToken, get, set } = opts;
 
   const prevChannel = get().channel;
+  closeClientRtcPeer();
   if (prevChannel) {
     try {
       await supabase.removeChannel(prevChannel);
     } catch (e) {
       logger.warn("Error removing previous channel on client", e);
+    }
+  }
+  for (const stale of supabase.getChannels()) {
+    if (stale.topic.includes(CHANNEL_PREFIX)) {
+      try {
+        await supabase.removeChannel(stale);
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -774,10 +897,20 @@ async function connectChannel(opts: {
 
   return new Promise<boolean>((resolve) => {
     let resolved = false;
+    let authRetryTimer: ReturnType<typeof setInterval> | null = null;
+
+    const cleanupTimers = () => {
+      clearTimeout(timeout);
+      if (authRetryTimer) {
+        clearInterval(authRetryTimer);
+        authRetryTimer = null;
+      }
+    };
 
     const timeout = setTimeout(() => {
       if (!resolved) {
         resolved = true;
+        cleanupTimers();
         if (mode === "resume" && get().status !== "connected") {
           set({
             status: "idle",
@@ -797,14 +930,25 @@ async function connectChannel(opts: {
       }
     }, mode === "resume" ? 8000 : 15000);
 
-    channel.on("broadcast", { event: "msg" }, (payload) => {
-      const msg = payload.payload as RemoteBroadcastMessage;
+    const handleInboundMessage = (msg: RemoteBroadcastMessage) => {
       if (!msg) return;
+
+      if (msg.type === "RTC_ANSWER" && msg.clientId === clientId && clientRtcPc) {
+        void clientRtcPc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(() => {});
+        return;
+      }
+
+      if (msg.type === "RTC_ICE" && msg.from === "host" && msg.clientId === clientId && clientRtcPc) {
+        if (msg.candidate) {
+          void clientRtcPc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+        }
+        return;
+      }
 
       if (msg.type === "AUTH_RESPONSE" && msg.clientNonce === clientNonce) {
         if (!resolved) {
           resolved = true;
-          clearTimeout(timeout);
+          cleanupTimers();
           reconnectAttempts = 0;
 
           const res = msg as RemoteAuthResponsePayload;
@@ -828,9 +972,11 @@ async function connectChannel(opts: {
               recentHistory: sync?.recentHistory ?? [],
               recentVerses: sync?.recentVerses ?? [],
               mediaList: sync?.mediaList ?? [],
+              mediaFolders: sync?.mediaFolders ?? [],
               mediaThumbnails: sync?.mediaThumbnails
                 ? { ...get().mediaThumbnails, ...sync.mediaThumbnails }
                 : get().mediaThumbnails,
+              playlistList: sync?.playlistList ?? [],
               textList: sync?.textList ?? [],
             });
 
@@ -846,10 +992,21 @@ async function connectChannel(opts: {
               mode: get().remoteControlMode,
             });
 
+            startClientRtcPeer(channel, clientId, set, handleInboundMessage);
+
             resolve(true);
           } else {
             if (mode === "resume") {
-              writeSavedSession(null);
+              for (const stale of supabase.getChannels()) {
+      if (stale.topic.includes(CHANNEL_PREFIX)) {
+        try {
+          void supabase.removeChannel(stale);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    writeSavedSession(null);
               set({
                 status: "idle",
                 sessionToken: null,
@@ -884,9 +1041,11 @@ async function connectChannel(opts: {
           selectedVerseData:
             sync.selectedVerseData !== undefined ? sync.selectedVerseData : s.selectedVerseData,
           mediaList: sync.mediaList ?? s.mediaList,
+          mediaFolders: sync.mediaFolders ?? s.mediaFolders,
           mediaThumbnails: sync.mediaThumbnails
             ? { ...s.mediaThumbnails, ...sync.mediaThumbnails }
             : s.mediaThumbnails,
+          playlistList: sync.playlistList ?? s.playlistList,
           textList: sync.textList ?? s.textList,
         }));
       } else if (msg.type === "STATE_DELTA") {
@@ -897,6 +1056,12 @@ async function connectChannel(opts: {
             get().remoteControlMode === "full" &&
             Boolean(delta.activeTab) &&
             isFromOtherClient;
+
+          const measuredLatency =
+            lastCommandSentAt > 0 && Date.now() - lastCommandSentAt < 8000
+              ? Math.max(1, Date.now() - lastCommandSentAt)
+              : null;
+          if (measuredLatency !== null) lastCommandSentAt = 0;
 
           set((s) => ({
             activeTab: shouldSyncTab ? delta.activeTab! : s.activeTab,
@@ -916,7 +1081,10 @@ async function connectChannel(opts: {
               ? { ...s.mediaThumbnails, ...delta.mediaThumbnails }
               : s.mediaThumbnails,
             mediaList: delta.mediaList ?? s.mediaList,
+            mediaFolders: delta.mediaFolders ?? s.mediaFolders,
+            playlistList: delta.playlistList ?? s.playlistList,
             textList: delta.textList ?? s.textList,
+            lastLatencyMs: measuredLatency ?? s.lastLatencyMs,
           }));
         }
       } else if (msg.type === "DEVICE_PERMISSION_STATUS") {
@@ -970,48 +1138,70 @@ async function connectChannel(opts: {
           errorMessage: msg.reason || "The host has ended this remote control session.",
         });
       }
+    };
+
+    channel.on("broadcast", { event: "msg" }, (payload) => {
+      handleInboundMessage(payload.payload as RemoteBroadcastMessage);
     });
 
     channel.subscribe(async (subStatus, err) => {
       logger.info(`Client channel [${channelName}] status: ${subStatus}`);
       if (subStatus === "SUBSCRIBED") {
-        try {
-          const payload =
-            mode === "resume" && sessionToken
-              ? {
-                  type: "AUTH_RESUME",
-                  clientNonce,
-                  sessionToken,
-                  device: {
-                    id: clientId,
-                    name: deviceName,
-                    userAgent: navigator.userAgent,
-                  },
-                }
-              : {
-                  type: "AUTH_REQUEST",
-                  clientNonce,
-                  authProof,
-                  device: {
-                    id: clientId,
-                    name: deviceName,
-                    userAgent: navigator.userAgent,
-                  },
-                };
-          const sendRes = await channel.send({
-            type: "broadcast",
-            event: "msg",
-            payload,
-          });
-          logger.info(`${payload.type} send result: ${sendRes}`);
-        } catch (sendErr) {
-          logger.error("Failed to send auth payload", sendErr);
+        const payload =
+          mode === "resume" && sessionToken
+            ? {
+                type: "AUTH_RESUME",
+                clientNonce,
+                sessionToken,
+                device: {
+                  id: clientId,
+                  name: deviceName,
+                  userAgent: navigator.userAgent,
+                },
+              }
+            : {
+                type: "AUTH_REQUEST",
+                clientNonce,
+                authProof,
+                device: {
+                  id: clientId,
+                  name: deviceName,
+                  userAgent: navigator.userAgent,
+                },
+              };
+
+        const sendAuth = async () => {
+          if (resolved) return;
+          try {
+            const sendRes = await channel.send({
+              type: "broadcast",
+              event: "msg",
+              payload,
+            });
+            logger.info(`${payload.type} send result: ${sendRes}`);
+          } catch (sendErr) {
+            logger.error("Failed to send auth payload", sendErr);
+          }
+        };
+
+        void sendAuth();
+        if (!authRetryTimer && !resolved) {
+          authRetryTimer = setInterval(() => {
+            if (resolved) {
+              if (authRetryTimer) {
+                clearInterval(authRetryTimer);
+                authRetryTimer = null;
+              }
+              return;
+            }
+            void sendAuth();
+          }, 2500);
         }
       } else if (subStatus === "CHANNEL_ERROR" || subStatus === "TIMED_OUT" || subStatus === "CLOSED") {
         logger.warn(`Channel subscription status: ${subStatus}`, err);
         if (!resolved) {
           resolved = true;
-          clearTimeout(timeout);
+          cleanupTimers();
           if (mode === "resume" && get().status !== "connected") {
             set({
               status: "idle",

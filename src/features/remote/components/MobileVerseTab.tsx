@@ -194,6 +194,21 @@ export function MobileVerseTab() {
     };
   }, [debouncedQuery, lang, requestVerseSearch, requestChapterVerses]);
 
+  // Low-priority prefetch of adjacent chapters so chapter navigation is instant
+  useEffect(() => {
+    if (debouncedQuery.trim()) return;
+    const maxCh = activeBook.chapters ?? 1;
+    const timer = setTimeout(() => {
+      if (activeChapter < maxCh) {
+        void requestChapterVerses(activeBook.index, activeChapter + 1, lang).catch(() => {});
+      }
+      if (activeChapter > 1) {
+        void requestChapterVerses(activeBook.index, activeChapter - 1, lang).catch(() => {});
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [activeBook.index, activeBook.chapters, activeChapter, lang, debouncedQuery, requestChapterVerses]);
+
   // Current display list
   const results: VerseItem[] = useMemo(() => {
     const q = debouncedQuery.trim();
@@ -462,12 +477,12 @@ export function MobileVerseTab() {
 
             const isHostLiveMatch =
               currentLive?.type === "bible_verse" &&
-              ((currentLive.metadata?.book === hit.book &&
-                currentLive.metadata?.chapter === hit.chapter &&
-                currentLive.metadata?.verse === hit.verse) ||
-                currentLive.title.includes(`${hit.bookNameLocal} ${hit.chapter}:${hit.verse}`) ||
-                currentLive.title.includes(`${hit.bookName} ${hit.chapter}:${hit.verse}`) ||
-                currentLive.title.includes(`${hit.chapter}:${hit.verse}`));
+              (currentLive.metadata?.book != null
+                ? currentLive.metadata.book === hit.book &&
+                  currentLive.metadata.chapter === hit.chapter &&
+                  currentLive.metadata.verse === hit.verse
+                : currentLive.title === `${hit.bookNameLocal} ${hit.chapter}:${hit.verse}` ||
+                  currentLive.title === `${hit.bookName} ${hit.chapter}:${hit.verse}`);
 
             const isLive = isOptimisticMatch || (!optimisticLiveVerse && isHostLiveMatch);
 

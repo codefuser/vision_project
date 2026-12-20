@@ -40,6 +40,21 @@ function favKey(book: number, chapter: number, verse: number) {
   return `${book}:${chapter}:${verse}`;
 }
 
+function matchesExactVerseRef(projected: string | null, ref: string): boolean {
+  if (!projected || !ref) return false;
+  if (projected === ref) return true;
+  let idx = projected.indexOf(ref);
+  while (idx !== -1) {
+    const prev = idx > 0 ? projected[idx - 1] : "";
+    const next = projected[idx + ref.length] ?? "";
+    const prevOk = !prev || !/[A-Za-z0-9\u0B80-\u0BFF]/.test(prev);
+    const nextOk = !next || !/\d/.test(next);
+    if (prevOk && nextOk) return true;
+    idx = projected.indexOf(ref, idx + 1);
+  }
+  return false;
+}
+
 export function BiblePanel() {
   const {
     lang,
@@ -724,7 +739,9 @@ export function BiblePanel() {
                         const refSecondary = pair
                           ? `${pair.bookNameLocal} ${pair.chapter}:${pair.verse}`
                           : null;
-                        const isProjected = (projectedRef ?? "").includes(refPrimary);
+                        const isProjected =
+                          matchesExactVerseRef(projectedRef, refPrimary) ||
+                          (refSecondary ? matchesExactVerseRef(projectedRef, refSecondary) : false);
                         const isActive = activeIdx === i;
 
                         return (

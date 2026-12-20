@@ -13,6 +13,7 @@ import {
   LogOut,
   RefreshCw,
   History,
+  ListVideo,
   Radio,
   Power,
   ChevronRight,
@@ -28,6 +29,7 @@ import { MobileSongTab } from "./MobileSongTab";
 import { MobileMediaTab } from "./MobileMediaTab";
 import { MobileTextTab } from "./MobileTextTab";
 import { MobileRecentSheet } from "./MobileRecentSheet";
+import { MobilePlaylistsSheet } from "./MobilePlaylistsSheet";
 import { MobileLiveNowModal } from "./MobileLiveNowModal";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +42,9 @@ export function MobileRemoteApp() {
     blackScreen,
     activeTab,
     recentHistory,
+    playlistList,
+    lastLatencyMs,
+    transportKind,
     remoteControlMode,
     isHostDisabled,
     isResuming,
@@ -61,6 +66,7 @@ export function MobileRemoteApp() {
   const [manualSalt, setManualSalt] = useState("");
   const [showScanner, setShowScanner] = useState(false);
   const [showRecentSheet, setShowRecentSheet] = useState(false);
+  const [showPlaylistsSheet, setShowPlaylistsSheet] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
 
   // Parse URL query parameters on mount and auto-resume saved session if available
@@ -349,22 +355,23 @@ export function MobileRemoteApp() {
 
   // ── STATE 3: AUTHENTICATED REMOTE CONTROLLER ────────────────────────────────
   return (
-    <div className="fixed inset-0 flex flex-col bg-background text-foreground overflow-hidden select-none overscroll-none">
+    <div className="fixed inset-0 flex flex-col bg-background text-foreground overflow-hidden select-none overscroll-none touch-manipulation">
       {/* Recent History Sheet Drawer */}
       {showRecentSheet && (
         <MobileRecentSheet onClose={() => setShowRecentSheet(false)} />
       )}
+      <MobilePlaylistsSheet open={showPlaylistsSheet} onClose={() => setShowPlaylistsSheet(false)} />
 
       {/* Live Now Detailed Modal */}
       <MobileLiveNowModal />
 
       {/* Top Header Bar */}
-      <header className="h-14 px-3 border-b border-border/80 bg-card/85 backdrop-blur-md flex items-center justify-between shrink-0 z-20 shadow-xs">
+      <header className="h-14 px-2 sm:px-3 border-b border-border/80 bg-card/85 backdrop-blur-md flex items-center justify-between gap-1.5 shrink-0 z-20 shadow-xs">
         {/* Connection & Session Badge */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div
             className={cn(
-              "flex items-center gap-1.5 px-2.5 py-1 rounded-full border",
+              "flex items-center gap-1.5 px-2 py-1 rounded-full border shrink-0 whitespace-nowrap",
               isReconnecting
                 ? "bg-amber-500/10 border-amber-500/30"
                 : "bg-emerald-500/10 border-emerald-500/25",
@@ -378,11 +385,17 @@ export function MobileRemoteApp() {
             />
             <span
               className={cn(
-                "text-[11px] font-bold tracking-tight",
+                "text-[10px] font-bold tracking-tight whitespace-nowrap",
                 isReconnecting ? "text-amber-300" : "text-emerald-400",
               )}
             >
-              {isReconnecting ? "RECONNECTING" : "ONLINE"}
+              {isReconnecting
+                ? "SYNC"
+                : transportKind === "lan"
+                  ? "LAN"
+                  : lastLatencyMs !== null
+                    ? `${lastLatencyMs}ms`
+                    : "ONLINE"}
             </span>
           </div>
           <span className="text-[11px] font-mono text-muted-foreground hidden sm:inline">
@@ -391,12 +404,12 @@ export function MobileRemoteApp() {
         </div>
 
         {/* Center Mode Switcher Pill */}
-        <div className="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border/70">
+        <div className="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border/70 shrink-0">
           <button
             type="button"
             onClick={() => setRemoteControlMode("full")}
             className={cn(
-              "px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer flex items-center gap-1",
+              "px-2 py-1 rounded-md text-[11px] font-bold transition cursor-pointer flex items-center gap-1 whitespace-nowrap",
               remoteControlMode === "full"
                 ? "bg-emerald-500 text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
@@ -410,7 +423,7 @@ export function MobileRemoteApp() {
             type="button"
             onClick={() => setRemoteControlMode("projection_only")}
             className={cn(
-              "px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer flex items-center gap-1",
+              "px-2 py-1 rounded-md text-[11px] font-bold transition cursor-pointer flex items-center gap-1 whitespace-nowrap",
               remoteControlMode === "projection_only"
                 ? "bg-slate-700 text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
@@ -423,6 +436,21 @@ export function MobileRemoteApp() {
 
         {/* Quick Actions Cluster */}
         <div className="flex items-center gap-1 shrink-0">
+          {/* Service Playlists Button */}
+          <button
+            type="button"
+            onClick={() => setShowPlaylistsSheet(true)}
+            className="h-8.5 px-2 rounded-lg bg-secondary/80 hover:bg-secondary text-secondary-foreground text-xs flex items-center gap-1 cursor-pointer transition active:scale-95 border border-border/50"
+            title="Service Playlists"
+          >
+            <ListVideo className="w-3.5 h-3.5 text-primary" />
+            {playlistList.length > 0 && (
+              <span className="text-[10px] bg-primary/20 text-primary font-mono font-bold px-1 rounded">
+                {playlistList.length}
+              </span>
+            )}
+          </button>
+
           {/* Recent History Button */}
           <button
             type="button"
@@ -453,7 +481,9 @@ export function MobileRemoteApp() {
             title="Toggle Blackout Screen"
           >
             <Moon className="w-3.5 h-3.5" />
-            <span className="text-[11px]">{blackScreen ? "BLACK" : "Black"}</span>
+            <span className="hidden min-[400px]:inline text-[11px]">
+              {blackScreen ? "BLACK" : "Black"}
+            </span>
           </button>
 
           {/* Clear Screen */}

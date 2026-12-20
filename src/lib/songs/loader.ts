@@ -299,3 +299,60 @@ async function backgroundDeltaSync(): Promise<void> {
   cache = updatedSongs;
   logger.info(`[Songs] Merged ${changedRows.length} changed songs into precomputed IndexedDB`);
 }
+
+/**
+ * Persist a newly created or edited song to the local cache/IndexedDB AND
+ * upsert it into Supabase `public.songs` so all devices/searches see it.
+ */
+export async function upsertSongInCacheAndDb(raw: {
+  id: number;
+  title: string;
+  content: string;
+  scale?: string;
+  userCreated?: boolean;
+}): Promise<{ ok: boolean; error?: string }> {
+  const nowIso = new Date().toISOString();
+  const built = buildSong({ ...raw, updated_at: nowIso });
+
+  // 1. Update in-memory cache + IndexedDB immediately
+  if (cache) {
+    const idx = cache.findIndex((s) => s.id === built.id);
+    if (idx >= 0) {
+      cache = cache.map((s, i) => (i === idx ? built : s));
+    } else {
+      cache = [built, ...cache];
+    }
+    set(SONGS_PRECOMPUTED_KEY, cache).catch(() => {});
+  } else {
+    const precomputed = (await get<Song[]>(SONGS_PRECOMPUTED_KEY)) || [];
+    const idx = precomputed.findIndex((s) => s.id === built.id);
+    const next = idx >= 0 ? precomputed.map((s, i) => (i === idx ? built : s)) : [built, ...precomputed];
+    set(SONGS_PRECOMPUTED_KEY, next).catch(() => {});
+  }
+
+  // 2. Persist to Supabase `songs` table
+  try {
+    const client = await getSongsClient();
+    const { error } = await client.from("songs").upsert(
+      {
+        id: built.id,
+        title: built.title,
+        content: built.content,
+        scale: built.scale || null,
+        updated_at: nowIso,
+      },
+      { onConflict: "id" },
+    );
+    if (error) {
+      logger.warn("[Songs] Failed to upsert song to Supabase:", error.message);
+      return { ok: false, error: error.message };
+    }
+    await set(LAST_SYNC_KEY, nowIso).catch(() => {});
+    logger.info(`[Songs] Synced song #${built.id} ("${built.title}") to Supabase`);
+    return { ok: true };
+  } catch (err) {
+    const msg = (err as Error)?.message || "Unknown error";
+    logger.warn("[Songs] Supabase song upsert exception:", msg);
+    return { ok: false, error: msg };
+  }
+}
