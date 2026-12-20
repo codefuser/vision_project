@@ -97,10 +97,10 @@ export interface SessionRecord {
 Large read-only datasets are stored separately using **`idb-keyval`** to avoid blocking Dexie transactions and eliminate relational overhead:
 
 ### A. Bible Verse Store (`src/lib/bible/loader.ts`)
-* **Storage Keys**: `vision_bible_en_v2`, `vision_bible_ta_v2`
+* **Storage Keys**: `vision_bible_en_v3`, `vision_bible_ta_v3` (legacy `v2` keys are automatically deleted on load because `v2` could cache per-batch book-index shifts).
 * **Data Structure**: `BibleData = string[][][]` (indexed directly as `data[book][chapter - 1][verse - 1]`).
 * **Performance**: Direct array access resolves verses in **< 15ms** without SQL or search indexing overhead.
-* **Cold-Boot Strategy**: Initial 1,000-row batch followed by sequential 1,000-row background slices (matching PostgREST max-rows limit, supporting both 0-indexed and 1-indexed `book` columns). Persisted permanently to IndexedDB.
+* **Cold-Boot Strategy**: Initial 1,000-row batch detects 0-indexed vs 1-indexed `book` schema **once** for the entire table via `detectZeroIndexed()` (cached per language, also used by `ensureChapterLoaded()`), then streams remaining 1,000-row slices dynamically until exhaustion and persists to IndexedDB only when all 66 books succeed without batch errors.
 
 ### B. Song Precomputed Store (`src/lib/songs/loader.ts`)
 * **Storage Keys**:
