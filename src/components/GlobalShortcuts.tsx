@@ -4,6 +4,12 @@ import { shortcutManager } from "@/lib/shortcuts/manager";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useWorkspace, type WorkspaceTab } from "@/features/workspace/workspace.store";
 import { useProjection } from "@/stores/projection.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
+import { projectVerseAt } from "@/lib/bible/project-ref";
+import { getSongs } from "@/lib/songs/loader";
+import { projectSongSlide } from "@/projection/adapters/song.adapter";
+import { projectTextSlide } from "@/projection/adapters/text.adapter";
 import { useSettings } from "@/stores/settings.store";
 
 /**
@@ -21,6 +27,9 @@ export function GlobalShortcuts() {
   const navigate = useNavigate();
   const router = useRouter();
   const setActiveTab = useWorkspace((s) => s.setActiveTab);
+  const showPanel = useWorkspace((s) => s.showPanel);
+  const setTabsCollapsed = useWorkspace((s) => s.setTabsCollapsed);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
   const sidebarCollapsed = useWorkspace((s) => s.sidebarCollapsed);
   const setSidebarCollapsed = useWorkspace((s) => s.setSidebarCollapsed);
   const togglePanel = useWorkspace((s) => s.togglePanel);
@@ -40,9 +49,20 @@ export function GlobalShortcuts() {
 
   // ─────────────────────────────────────────────────────────────────────
   // NAVIGATION — number row 1–4: workspace tabs (navigate to /project)
+  // Does NOT focus the search input — only activates the tab.
   // ─────────────────────────────────────────────────────────────────────
   const tabShortcut = (id: WorkspaceTab) => () => {
+    setPendingSearchFocus(null);
+    showPanel("tabs");
+    setTabsCollapsed(false);
     setActiveTab(id);
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement &&
+      ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)
+    ) {
+      document.activeElement.blur();
+    }
     if (router.state.location.pathname !== "/project") {
       void navigate({ to: "/project" });
     }
@@ -145,13 +165,21 @@ export function GlobalShortcuts() {
   // SEARCH FOCUS — Alt+number: switch tab + focus its search input
   // ─────────────────────────────────────────────────────────────────────
   const focusSearch = (id: WorkspaceTab) => () => {
+    showPanel("tabs");
+    setTabsCollapsed(false);
+    setPendingSearchFocus(id);
     setActiveTab(id);
-    if (router.state.location.pathname !== "/project") {
-      void navigate({ to: "/project" });
-    }
-    setTimeout(() => {
+    const dispatch = () =>
       window.dispatchEvent(new CustomEvent("workspace:focus-search", { detail: { tab: id } }));
-    }, 60);
+    if (router.state.location.pathname !== "/project") {
+      void navigate({ to: "/project" }).then(() => {
+        requestAnimationFrame(dispatch);
+        setTimeout(dispatch, 120);
+      });
+    } else {
+      requestAnimationFrame(dispatch);
+      setTimeout(dispatch, 60);
+    }
   };
   useShortcut({
     id: "search.media",
@@ -159,6 +187,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Media tab and focus the search box",
     keys: ["Alt+1"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("media"),
   });
   useShortcut({
@@ -167,6 +197,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Bible tab and focus the search box",
     keys: ["Alt+2"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("bible"),
   });
   useShortcut({
@@ -175,6 +207,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Songs tab and focus the search box",
     keys: ["Alt+3"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("songs"),
   });
   useShortcut({
@@ -183,6 +217,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Text tab and focus the search box",
     keys: ["Alt+4"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("text"),
   });
 
@@ -193,6 +229,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Open Theme Gallery and focus the search box",
     keys: ["Alt+5"],
+    allowInInput: true,
+    priority: 30,
     handler: () => {
       const isProject = router.state.location.pathname === "/project";
       if (!isProject) {
@@ -215,6 +253,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to the Playlists page",
     keys: ["Alt+6"],
+    allowInInput: true,
+    priority: 30,
     handler: () => void navigate({ to: "/playlists" }),
   });
   useShortcut({
@@ -223,9 +263,11 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Go to History page and focus search",
     keys: ["Alt+7"],
+    allowInInput: true,
+    priority: 30,
     handler: () => {
       void navigate({ to: "/history" });
-      setTimeout(() => window.dispatchEvent(new CustomEvent("history:focus-search")), 100);
+      setTimeout(() => window.dispatchEvent(new CustomEvent("history:focus-search")), 120);
     },
   });
   useShortcut({
@@ -234,9 +276,24 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Go to Settings page and focus search",
     keys: ["Alt+8"],
+    allowInInput: true,
+    priority: 30,
     handler: () => {
       void navigate({ to: "/settings" });
-      setTimeout(() => window.dispatchEvent(new CustomEvent("settings:focus-search")), 100);
+      setTimeout(() => window.dispatchEvent(new CustomEvent("settings:focus-search")), 120);
+    },
+  });
+  useShortcut({
+    id: "search.shortcuts",
+    label: "Focus Shortcut Center search",
+    category: "navigation",
+    description: "Go to Shortcut Center page and focus search",
+    keys: ["Alt+9"],
+    allowInInput: true,
+    priority: 30,
+    handler: () => {
+      void navigate({ to: "/shortcuts" });
+      setTimeout(() => window.dispatchEvent(new CustomEvent("shortcuts:focus-search")), 120);
     },
   });
 
@@ -250,6 +307,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to the Media Library",
     keys: ["Alt+L"],
+    allowInInput: true,
     handler: goTo("/library"),
   });
   useShortcut({
@@ -258,6 +316,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to Playlists",
     keys: ["Alt+Y"],
+    allowInInput: true,
     handler: goTo("/playlists"),
   });
   useShortcut({
@@ -266,6 +325,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to Service History",
     keys: ["Alt+H"],
+    allowInInput: true,
     handler: goTo("/history"),
   });
   useShortcut({
@@ -274,6 +334,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to the Projection workspace",
     keys: ["Alt+J"],
+    allowInInput: true,
     handler: goTo("/project"),
   });
   useShortcut({
@@ -282,6 +343,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to Settings",
     keys: ["Alt+,"],
+    allowInInput: true,
     handler: goTo("/settings"),
   });
   useShortcut({
@@ -289,7 +351,8 @@ export function GlobalShortcuts() {
     label: "Open Shortcut Center",
     category: "navigation",
     description: "Open the Keyboard Shortcut Center",
-    keys: ["F1"],
+    keys: ["Alt+Shift+K"],
+    allowInInput: true,
     handler: goTo("/shortcuts"),
   });
 
@@ -475,7 +538,15 @@ export function GlobalShortcuts() {
     category: "projector",
     description: "Stop all projection (clear the projector screen)",
     keys: ["Escape"],
-    handler: () => send({ type: "STOP" }),
+    handler: () => {
+      if (
+        typeof document !== "undefined" &&
+        document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')
+      ) {
+        return false;
+      }
+      send({ type: "STOP" });
+    },
   });
   useShortcut({
     id: "projector.clear",
@@ -484,6 +555,67 @@ export function GlobalShortcuts() {
     description: "Clear the projector screen immediately",
     keys: ["F10"],
     handler: () => send({ type: "STOP" }),
+  });
+  useShortcut({
+    id: "projector.recall-prev",
+    label: "Recall Previous Slide",
+    category: "projector",
+    description: "Snap back to the previously projected verse or song slide",
+    keys: ["Alt+Z"],
+    allowInInput: true,
+    handler: () => {
+      const history = useLiveExtras.getState().recallHistory;
+      const prev = history[1] ?? history[0];
+      if (!prev) return false;
+      send({ type: "LOAD_TEXT", overlay: prev.overlay });
+    },
+  });
+  const stepRunSheet = (delta: number) => () => {
+    const rs = useRunSheet.getState();
+    if (rs.items.length === 0) return false;
+    const nextIdx = Math.max(0, Math.min(rs.items.length - 1, rs.currentIndex + delta));
+    const item = rs.items[nextIdx];
+    if (!item) return false;
+    rs.setCurrentIndex(nextIdx);
+    const nextItem = rs.items[nextIdx + 1];
+    useLiveExtras.getState().setNextSlidePreview(
+      nextItem
+        ? { label: nextItem.title, text: nextItem.subtitle || nextItem.payload.text || nextItem.title }
+        : null,
+    );
+    if (item.kind === "bible" && item.payload.book != null && item.payload.chapter != null && item.payload.verse != null) {
+      void projectVerseAt({ book: item.payload.book, chapter: item.payload.chapter, verse: item.payload.verse });
+    } else if (item.kind === "song" && item.payload.songId != null) {
+      const song = getSongs()?.find((s) => s.id === item.payload.songId);
+      if (song) {
+        const si = item.payload.slideIndex ?? 0;
+        projectSongSlide({ songId: song.id, slideIndex: si, totalSlides: song.slides.length || 1, title: song.title, text: song.slides[si] ?? song.content });
+      }
+    } else if (item.kind === "countdown") {
+      useLiveExtras.getState().startCountdown(item.payload.durationSec ?? 300, item.title || "Service starts in", true);
+    } else if (item.kind === "media" && item.payload.mediaId) {
+      send({ type: "LOAD", mediaId: item.payload.mediaId });
+    } else {
+      projectTextSlide({ title: item.title, text: item.payload.text || item.title, slideIndex: 0, totalSlides: 1, itemId: item.id });
+    }
+  };
+  useShortcut({
+    id: "runsheet.next",
+    label: "Run Sheet: Next Cue",
+    category: "playlist",
+    description: "Advance to the next item in the unified Sunday Service Run Sheet",
+    keys: ["Alt+]"],
+    allowInInput: true,
+    handler: stepRunSheet(1),
+  });
+  useShortcut({
+    id: "runsheet.prev",
+    label: "Run Sheet: Previous Cue",
+    category: "playlist",
+    description: "Go back to the previous item in the unified Sunday Service Run Sheet",
+    keys: ["Alt+["],
+    allowInInput: true,
+    handler: stepRunSheet(-1),
   });
   useShortcut({
     id: "projector.play-pause",

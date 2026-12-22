@@ -293,6 +293,13 @@ export function SettingsPage() {
   }, [loaded, search]);
 
   /* ── Search ── */
+  useEffect(() => {
+    const handler = () => {
+      requestAnimationFrame(() => searchRef.current?.focus());
+    };
+    window.addEventListener("settings:focus-search", handler);
+    return () => window.removeEventListener("settings:focus-search", handler);
+  }, []);
   const searchHits = useMemo(() => searchSettings(search), [search]);
   const hitKeys = useMemo(() => {
     if (!search.trim()) return null;
@@ -490,7 +497,7 @@ export function SettingsPage() {
               if (hitKeys && visible.length === 0) return null;
               const Icon = meta.icon;
               return (
-                <section key={id} id={`section-${id}`} className="scroll-mt-12 mb-8">
+                <section key={id} id={`section-${id}`} className="vp-cv-auto scroll-mt-12 mb-8">
                   <div className="mb-3 flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
                       <Icon className="h-4 w-4 text-primary" />

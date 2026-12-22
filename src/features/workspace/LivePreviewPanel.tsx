@@ -56,7 +56,14 @@ export function LivePreviewPanel() {
   // Derive objectFit from the persisted projectionScaling setting so the
   // preview mirrors what the projector window actually renders.
   const scalingMode = useSettings((s) => s.settings.projectionScaling ?? "auto");
+  const updateSettings = useSettings((s) => s.update);
   const previewObjectFit = getObjectFit(scalingMode);
+  const cycleScalingMode = () => {
+    const order = ["auto", "fit", "fill", "stretch", "original"] as const;
+    const next = order[(order.indexOf(scalingMode) + 1) % order.length];
+    void updateSettings({ projectionScaling: next });
+    send({ type: "UPDATE_SCALING", mode: next });
+  };
 
   // Resolve current media metadata
   useEffect(() => {
@@ -241,24 +248,42 @@ export function LivePreviewPanel() {
           className="h-full w-full"
         />
 
-        <div className="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white backdrop-blur">
+        <div
+          className={cn(
+            "absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur",
+            black
+              ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
+              : projectorOpen
+                ? "border-red-500/40 bg-black/65 text-white"
+                : "border-white/10 bg-black/55 text-white/70",
+          )}
+        >
           <span
             className={cn(
               "h-1.5 w-1.5 rounded-full",
-              projectorOpen ? "bg-red-500 animate-pulse" : "bg-neutral-500",
+              black
+                ? "bg-amber-400"
+                : projectorOpen
+                  ? "bg-red-500 animate-pulse"
+                  : "bg-neutral-500",
             )}
           />
-          Live
+          {black ? "Black" : projectorOpen ? "Live" : "Standby"}
         </div>
         {state && state.total > 1 && (
           <div className="absolute right-2 top-2 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
             {state.index + 1} / {state.total}
           </div>
         )}
-        {/* Scaling mode badge */}
-        <div className="absolute bottom-2 right-2 rounded-md bg-black/50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-widest text-white/70 backdrop-blur">
+        {/* Interactive Scaling Mode Badge */}
+        <button
+          type="button"
+          onClick={cycleScalingMode}
+          title="Click to cycle scaling mode (AUTO / FIT / FILL / STRETCH / ORIGINAL)"
+          className="absolute bottom-2 right-2 cursor-pointer rounded-md border border-white/15 bg-black/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-white/80 backdrop-blur transition hover:border-primary/60 hover:bg-black/80 hover:text-white"
+        >
           {SCALING_LABELS[scalingMode]}
-        </div>
+        </button>
       </div>
 
       {/* Timeline (video only) — with hover thumbnail + timestamp preview */}
@@ -339,13 +364,20 @@ export function LivePreviewPanel() {
         )}
 
         <div className="mx-1 h-4 w-px bg-border" />
-        <IconBtn
+        <button
+          type="button"
           onClick={() => send({ type: "BLACK", value: !state?.black })}
-          title={state?.black ? "Show" : "Black screen"}
-          active={state?.black}
+          title={state?.black ? "Show projector (B)" : "Black screen (B)"}
+          className={cn(
+            "inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition",
+            state?.black
+              ? "border-amber-500/60 bg-amber-500/20 text-amber-400 shadow-sm shadow-amber-500/20"
+              : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
         >
           {state?.black ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-        </IconBtn>
+          <span className="hidden sm:inline">{state?.black ? "Show" : "Black"}</span>
+        </button>
         <IconBtn
           onClick={() => setFullPreview((v) => !v)}
           title={fullPreview ? "Exit full preview" : "Full preview"}

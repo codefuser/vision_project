@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react";
 import type { GroupedStyles, SectionStyle, TextOverlay, TextStyle } from "@/lib/broadcast";
 import { DEFAULT_GROUPED_STYLES } from "@/lib/broadcast";
 import { useBackground } from "@/stores/background.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
 
 import { cn } from "@/lib/utils";
 
@@ -75,9 +76,21 @@ export function TextOverlayRenderer({
     (overlay.mode === "en" ? overlay.text : !isBilingual ? overlay.text : "") ??
     "";
 
+  const transition = useLiveExtras((s) => s.transition);
+  const transitionClass =
+    transition === "fade"
+      ? "vp-slide-fade"
+      : transition === "slide"
+        ? "vp-slide-up"
+        : transition === "blur"
+          ? "vp-slide-blur"
+          : "";
+  const contentKey = `${overlay.reference ?? ""}|${overlay.text ?? ""}|${overlay.textTa ?? ""}|${overlay.textEn ?? ""}`;
+
   return (
     <div
-      className={cn("absolute inset-0 flex flex-col overflow-hidden", className)}
+      key={contentKey}
+      className={cn("absolute inset-0 flex flex-col overflow-hidden", transitionClass, className)}
       style={{
         background:
           withBackground && effective.background.kind === "color"

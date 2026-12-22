@@ -82,6 +82,7 @@ interface LibraryToolbarProps {
   onDuplicateClick: () => void;
   onDeleteClick: () => void;
   onDropItemsToFolder: (itemIds: string[], targetFolderId: string | null) => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export function LibraryToolbar({
@@ -123,6 +124,7 @@ export function LibraryToolbar({
   onDuplicateClick,
   onDeleteClick,
   onDropItemsToFolder,
+  searchInputRef,
 }: LibraryToolbarProps) {
   const [showMoreDropdown, setShowMoreDropdown] = useState(false);
   const [foldersFirst, setFoldersFirst] = useState(true);
@@ -327,7 +329,7 @@ export function LibraryToolbar({
   ) : null;
 
   return (
-    <header className="flex flex-col border-b border-border bg-card/90 backdrop-blur-md select-none shrink-0">
+    <header className="flex flex-col border-b border-border bg-card select-none shrink-0">
       {/* ==================================================
           ROW 1 = NAVIGATION ONLY
           ================================================== */}
@@ -393,6 +395,7 @@ export function LibraryToolbar({
           <div className="relative flex items-center w-40 sm:w-52">
             <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="text"
               placeholder="Search library…"
               value={localSearch}
@@ -436,61 +439,60 @@ export function LibraryToolbar({
       </div>
 
       {/* ==================================================
-          ROW 2 = FILE OPERATIONS ONLY
+          ROW 2 = CONTEXTUAL ACTIONS + VIEW / SORT
           ================================================== */}
-      <div className="flex h-10 items-center justify-between gap-2 px-3 overflow-x-auto select-none no-scrollbar">
-        {/* File Operation Actions */}
+      <div className="flex h-9 items-center justify-between gap-2 px-3 overflow-x-auto select-none no-scrollbar">
+        {/* Contextual File Actions (only clutter-visible when items are selected) */}
         <div className="flex items-center gap-1 shrink-0">
-          <ShortcutTooltip id="library.cut" label="Cut Selected">
-            <button
-              onClick={onCutClick}
-              disabled={selectedCount === 0}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition shrink-0"
-            >
-              <Scissors className="h-3.5 w-3.5 text-amber-400" />
-            </button>
-          </ShortcutTooltip>
-
-          <ShortcutTooltip id="library.copy" label="Copy Selected">
-            <button
-              onClick={onCopyClick}
-              disabled={selectedCount === 0}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition shrink-0"
-            >
-              <Copy className="h-3.5 w-3.5 text-blue-400" />
-            </button>
-          </ShortcutTooltip>
-
-          <ShortcutTooltip id="library.paste" label="Paste Items">
-            <button
-              onClick={onPasteClick}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground transition shrink-0"
-            >
-              <Clipboard className="h-3.5 w-3.5 text-emerald-400" />
-            </button>
-          </ShortcutTooltip>
-
-          <ShortcutTooltip label="Duplicate Items">
-            <button
-              onClick={onDuplicateClick}
-              disabled={selectedCount === 0}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition shrink-0"
-            >
-              <Layers className="h-3.5 w-3.5 text-purple-400" />
-            </button>
-          </ShortcutTooltip>
-
-          <ShortcutTooltip id="library.delete" label="Delete Selected">
-            <button
-              onClick={onDeleteClick}
-              disabled={selectedCount === 0}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 disabled:opacity-30 disabled:pointer-events-none transition shrink-0"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </ShortcutTooltip>
-
-          <div className="mx-1 h-4 w-px bg-border/80 shrink-0" />
+          {selectedCount > 0 ? (
+            <div className="flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5">
+              <span className="mr-0.5 text-[10px] font-semibold text-primary">
+                {selectedCount} sel
+              </span>
+              <ShortcutTooltip id="library.cut" label="Cut Selected">
+                <button
+                  onClick={onCutClick}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground transition shrink-0"
+                >
+                  <Scissors className="h-3.5 w-3.5 text-amber-400" />
+                </button>
+              </ShortcutTooltip>
+              <ShortcutTooltip id="library.copy" label="Copy Selected">
+                <button
+                  onClick={onCopyClick}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground transition shrink-0"
+                >
+                  <Copy className="h-3.5 w-3.5 text-blue-400" />
+                </button>
+              </ShortcutTooltip>
+              <ShortcutTooltip label="Duplicate Items">
+                <button
+                  onClick={onDuplicateClick}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground transition shrink-0"
+                >
+                  <Layers className="h-3.5 w-3.5 text-purple-400" />
+                </button>
+              </ShortcutTooltip>
+              <ShortcutTooltip id="library.delete" label="Delete Selected">
+                <button
+                  onClick={onDeleteClick}
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-rose-400 hover:bg-rose-500/20 transition shrink-0"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </ShortcutTooltip>
+            </div>
+          ) : (
+            <ShortcutTooltip id="library.paste" label="Paste Items">
+              <button
+                onClick={onPasteClick}
+                className="flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-background px-2 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground transition shrink-0"
+              >
+                <Clipboard className="h-3 w-3 text-emerald-400" />
+                <span className="hidden sm:inline">Paste</span>
+              </button>
+            </ShortcutTooltip>
+          )}
 
           {/* Auto-Project Mode Toggle Button */}
           {onToggleAutoProject && (
@@ -498,22 +500,20 @@ export function LibraryToolbar({
               <button
                 onClick={onToggleAutoProject}
                 className={cn(
-                  "flex h-7 px-2.5 cursor-pointer items-center gap-1.5 rounded-md text-xs font-bold transition shadow-xs border shrink-0",
+                  "flex h-7 px-2 cursor-pointer items-center gap-1 rounded-md text-[11px] font-semibold transition border shrink-0",
                   autoProjectEnabled
                     ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25"
-                    : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+                    : "border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
                 )}
               >
-                <Zap className={cn("h-3.5 w-3.5", autoProjectEnabled ? "fill-emerald-400 text-emerald-400" : "")} />
-                <span className="hidden sm:inline">Auto Project: {autoProjectEnabled ? "ON" : "OFF"}</span>
+                <Zap className={cn("h-3 w-3", autoProjectEnabled ? "fill-emerald-400 text-emerald-400" : "")} />
+                <span className="hidden sm:inline">Auto: {autoProjectEnabled ? "ON" : "OFF"}</span>
               </button>
             </ShortcutTooltip>
           )}
 
-          <div className="mx-1 h-4 w-px bg-border/80 shrink-0" />
-
           {/* Panel Toggle Buttons */}
-          <div className="flex items-center rounded-md border border-border bg-background p-0.5 shrink-0">
+          <div className="flex items-center rounded-md border border-border/70 bg-background p-0.5 shrink-0">
             {onToggleLeftCollapsed && (
               <ShortcutTooltip id="library.toggle-tree" label="Toggle Folder Tree">
                 <button

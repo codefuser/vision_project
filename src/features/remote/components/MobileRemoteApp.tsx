@@ -22,6 +22,7 @@ import {
   SkipForward,
   Maximize2,
   Tv,
+  Zap,
 } from "lucide-react";
 import { useRemoteClient } from "../remote-client.store";
 import { MobileQrScanner } from "./MobileQrScanner";
@@ -32,6 +33,7 @@ import { MobileTextTab } from "./MobileTextTab";
 import { MobileRecentSheet } from "./MobileRecentSheet";
 import { MobilePlaylistsSheet } from "./MobilePlaylistsSheet";
 import { MobileLiveNowModal } from "./MobileLiveNowModal";
+import { MobileLiveToolsDrawer } from "./MobileLiveToolsDrawer";
 import { cn } from "@/lib/utils";
 
 export function MobileRemoteApp() {
@@ -93,6 +95,7 @@ export function MobileRemoteApp() {
   const [manualSession, setManualSession] = useState("");
   const [manualSalt, setManualSalt] = useState("");
   const [showScanner, setShowScanner] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [showRecentSheet, setShowRecentSheet] = useState(false);
   const [showPlaylistsSheet, setShowPlaylistsSheet] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
@@ -402,6 +405,7 @@ export function MobileRemoteApp() {
 
       {/* Live Now Detailed Modal */}
       <MobileLiveNowModal />
+      <MobileLiveToolsDrawer open={toolsOpen} onClose={() => setToolsOpen(false)} />
 
       {/* Top Header Bar */}
       <header className="h-14 px-2 sm:px-3 border-b border-border/80 bg-card flex items-center justify-between gap-1.5 shrink-0 z-20 shadow-xs">
@@ -522,6 +526,16 @@ export function MobileRemoteApp() {
             <span className="hidden min-[400px]:inline text-[11px]">
               {blackScreen ? "BLACK" : "Black"}
             </span>
+          </button>
+
+          {/* Live Tools (Recall / Run Sheet / Alerts / Countdown / Transitions) */}
+          <button
+            type="button"
+            onClick={() => setToolsOpen(true)}
+            className="h-8.5 px-2 rounded-lg bg-secondary/80 text-secondary-foreground hover:bg-secondary text-xs flex items-center gap-1 cursor-pointer transition active:scale-95 border border-border/50"
+            title="Live Tools (Recall, Run Sheet, Alerts, Countdown)"
+          >
+            <Zap className="w-3.5 h-3.5 text-primary" />
           </button>
 
           {/* Clear Screen */}

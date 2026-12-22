@@ -32,6 +32,8 @@ TanStack Router utilizes **file-based routing**. The route tree is auto-generate
 | `history.$id.tsx` | `/history/:id` | `SessionDetailPage` | Chronological event timeline of projected verses, lyrics, media, and themes. |
 | `remote.tsx` | `/remote` | `MobileRemoteApp` | Mobile phone remote control application for pastors and operators. |
 | `live.tsx` | `/live` | `LiveViewerPage` | Public live projection viewer for congregation smartphones. |
+| `stage.tsx` | `/stage` | `StageMonitorPage` | Isolated confidence monitor (current/next slide, clock, countdown, stage/nursery alerts). |
+| `lower-third.tsx` | `/lower-third` | `LowerThirdPage` | Isolated OBS/YouTube Live lower-third overlay (transparent, chroma green/blue, dark). |
 | `settings.tsx` | `/settings` | `SettingsPage` | System settings, typography preferences, backup triggers. |
 | `shortcuts.tsx` | `/shortcuts` | `ShortcutsPage` | Interactive searchable directory of all registered keyboard shortcuts. |
 | `developer-hub.tsx`| `/developer-hub` | `DeveloperHubPage` | Project story, tech stack details, open source information. |
@@ -47,7 +49,9 @@ TanStack Router utilizes **file-based routing**. The route tree is auto-generate
 const isProjectorPopup = typeof window !== "undefined" && window.opener != null && window.name === "church-projector";
 const isRemote = pathname === "/remote" || pathname.startsWith("/remote/");
 const isLive = pathname === "/live" || pathname.startsWith("/live/");
-const isIsolated = isProjectorPopup || isRemote || isLive;
+const isStage = pathname === "/stage" || pathname.startsWith("/stage/");
+const isLowerThird = pathname === "/lower-third" || pathname.startsWith("/lower-third/");
+const isIsolated = isProjectorPopup || isRemote || isLive || isStage || isLowerThird;
 ```
 * When `isIsolated === true`, the application renders **only** the target page `<Outlet />` without sidebar, top bars, keyboard handlers, or shortcut dialogs.
 * When `isIsolated === false`, the application mounts:
@@ -60,6 +64,8 @@ const isIsolated = isProjectorPopup || isRemote || isLive;
     * If `isAuthenticated()`: Renders full presentation workspace (`Sidebar`, `Header` with `ChurchBadge`, `AuthDialog` for profile editing, and `{children}`).
 
 ### Workspace Split Layout (`src/features/workspace/ProjectionWorkspace.tsx`)
+* **Top Header (`AppShell.tsx`)**: On `/project`, renders a left-aligned hover/click `View` dropdown (`WorkspaceViewMenu.tsx`) containing visibility toggles for **Preview** (`Alt+Shift+P`), **Text** (`Alt+Shift+T`), and **Tabs** (`Alt+Shift+W`), plus **Accent Color** swatches (`default`, `blue`, `indigo`, `emerald`, `amber`, `rose`) and **Density** toggle (`comfortable` / `compact`, applied via `html[data-accent]` / `html[data-density]` and persisted in `useLiveExtras`). The former second dock toolbar row and `Reset Layout` button were removed so this layout is the universal default for all users.
+* **UI Polish**: Deeper low-glare booth `.dark` palette (`styles.css`), single unified Theme action row (`ThemeSection.tsx`), broadcast-style 16:9 standby stage (`ProjectionRenderer.tsx`), interactive clickable scaling badge & amber Black toggle (`LivePreviewPanel.tsx`), active sidebar left pill indicator (`AppShell.tsx`), active tab bottom accent bar + hover `1`–`4` key hints (`WorkspaceTabsPanel.tsx`), and sharper Tamil readability in Bible/Song cards.
 * **Left Panel**:
   * Top: `LivePreviewPanel` (true 16:9 mirror of projector output with transport controls, black screen, logo, clear).
   * Bottom: `TextFormattingPanel` (collapsible strip or accordion editor for Reference, Tamil, English typography, background, theme).
@@ -69,17 +75,22 @@ const isIsolated = isProjectorPopup || isRemote || isLive;
     2. **Bible** (`BiblePanel`)
     3. **Songs** (`SongsPanel`)
     4. **Text** (`TextPanel`)
+* **Search Focus Contract**:
+  * Plain `1`–`4` switches to the tab on `/project` (and restores `visible.tabs` / uncollapses it) **without** focusing search (`autoFocus` removed from `BibleSearchInput` and `SongSearchInput`; active input is blurred).
+  * `Alt+1`–`Alt+4` switches to the tab and focuses its search input reliably even across lazy mount via `useWorkspace.pendingSearchFocus` + `workspace:focus-search` event.
 * **`LazyKeepAlive` Optimization**:
-  Tabs do not unmount when switching. Instead, once mounted, they remain in the DOM with `hidden` CSS to preserve scroll position, active input focus, and search state.
+  Tabs do not unmount when switching. Instead, once mounted, they remain in the DOM with `hidden` CSS to preserve scroll position and search state. `LibraryShell` gates its raw `keydown` listener on active visibility (`isLibraryActive`) and ignores open dialogs/inputs so hidden File Manager never intercepts shortcuts.
 
 ---
 
 ## 4. Virtualized Lists & Rendering Performance
 
 * **Bible Verse Lists**: Uses `@tanstack/react-virtual` in `BiblePanel.tsx`. Allows instant scrolling through thousands of verse search hits or entire chapters without DOM lag.
+  * **Keyboard Arrow Navigation**: `ArrowUp`/`ArrowDown`/`Shift+ArrowDown`/`ArrowLeft`/`ArrowRight` auto-scroll the active verse row into view via `virtualizer.scrollToIndex(rowIdx, { align: "auto" })` (with rAF follow-up). `ArrowLeft`/`ArrowRight` accumulate rapid taps via `pendingVerseRef` and debounce `projectVerseAt` by `220ms` so rapid taps highlight/scroll immediately and project only the final target verse without flashing intermediate verses (click / `Enter` project immediately and cancel pending timers).
 * **Song Lists**: Uses `@tanstack/react-virtual` in `SongsPanel.tsx` coupled with Web Worker offloading for search computations.
   * When search query is empty (`filter === "all"`), `useSongsRecent.items` (most recently opened/projected songs) render first at the top, followed by `userSongs` (`Mine`), then the remaining library songs.
   * `openSong()` calls `useSongsRecent.touch()` to move the opened song to the top without incrementing `counts`; `project()` calls `useSongsRecent.push()` which increments projection `counts`.
+  * **Slide Arrow Navigation**: `ArrowLeft`/`ArrowRight` in `SlidePane` accumulate rapid taps via `pendingSlideRef`, immediately highlight and auto-scroll the active slide card into view (`scrollIntoView({ behavior: "auto", block: "nearest" })`), and debounce `project()` by `220ms` so rapid taps jump directly to the final slide without flashing intermediate slides (click / `Enter` project immediately and cancel pending timers).
 * **Grapheme Truncation**: Tamil text is truncated using Unicode grapheme cluster boundary splitting (`src/lib/songs/grapheme.ts`) so Tamil vowel signs (*kombu*, *pulli*) never break across lines or truncation points.
 
 ---

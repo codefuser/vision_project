@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { GroupedStyles } from "@/lib/broadcast";
+import { createDebouncedStorage } from "@/lib/storage/debounced-storage";
 
 export type WorkspaceTab = "media" | "bible" | "songs" | "text";
 
@@ -100,7 +101,9 @@ interface WorkspaceState {
   galleryBucket: string;
   galleryQuery: string;
   errorPageMode: boolean;
+  pendingSearchFocus: WorkspaceTab | null;
   setErrorPageMode: (v: boolean) => void;
+  setPendingSearchFocus: (tab: WorkspaceTab | null) => void;
   setGalleryOpen: (open: boolean) => void;
   setGalleryBucket: (bucket: string) => void;
   setGalleryQuery: (query: string) => void;
@@ -157,6 +160,7 @@ const DEFAULTS = {
   galleryBucket: "All",
   galleryQuery: "",
   errorPageMode: false,
+  pendingSearchFocus: null as WorkspaceTab | null,
 };
 
 const MAX_HISTORY = 50;
@@ -220,6 +224,7 @@ export const useWorkspace = create<WorkspaceState>()(
       setGalleryBucket: (bucket) => set({ galleryBucket: bucket }),
       setGalleryQuery: (query) => set({ galleryQuery: query }),
       setErrorPageMode: (v) => set({ errorPageMode: v }),
+      setPendingSearchFocus: (tab) => set({ pendingSearchFocus: tab }),
 
       resetLayout: () => {
         if (typeof window !== "undefined") {
@@ -234,10 +239,20 @@ export const useWorkspace = create<WorkspaceState>()(
     }),
     {
       name: "church-media-workspace",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createDebouncedStorage(300)),
       version: 7,
       partialize: (s) => {
-        const { _hydrated, galleryOpen, errorPageMode, ...rest } = s;
+        // Exclude transient / high-frequency fields so scroll & undo never serialize to localStorage
+        const {
+          _hydrated,
+          galleryOpen,
+          errorPageMode,
+          pendingSearchFocus,
+          scrollPositions,
+          historyStack,
+          historyIndex,
+          ...rest
+        } = s;
         return rest;
       },
       onRehydrateStorage: () => () => {

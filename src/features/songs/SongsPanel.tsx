@@ -7,10 +7,10 @@
  *                         preview cards on the right. The operator sees
  *                         the library and the song's slides at the same time.
  */
-import { useEffect, useMemo, useRef, useState, memo, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, memo, useTransition, useDeferredValue, useCallback } from "react";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useShallow } from "zustand/react/shallow";
-import { Music, Loader2, Star, Send, Search, Plus, Pencil, Trash2, Filter } from "lucide-react";
+import { Music, Loader2, Star, Send, Search, Plus, Pencil, Trash2, Filter, ListPlus, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -27,7 +27,7 @@ import { useSongsRecent } from "@/stores/songs-recent.store";
 import { useWorkspace } from "@/features/workspace/workspace.store";
 import { getSongs, type Song } from "@/lib/songs/loader";
 import { searchSongs, type SongHit } from "@/lib/songs/search";
-import { useSongSearchWorker } from "@/lib/songs/use-song-search-worker";
+import { useSongSearchWorker, suggestSongTitlesInWorker } from "@/lib/songs/use-song-search-worker";
 import { truncateGraphemes } from "@/lib/songs/grapheme";
 import { projectSongSlide } from "@/projection/adapters/song.adapter";
 import { useProjection } from "@/stores/projection.store";
@@ -36,6 +36,12 @@ import { toast } from "sonner";
 import { SongEditorDialog } from "./SongEditorDialog";
 import { SplitPane } from "@/components/ui/split-pane";
 import { suggestTanglish } from "@/lib/text/tanglish";
+import { TANGLISH_MAP } from "@/lib/bible/tanglish-map";
+import { useSongMeta } from "@/stores/song-meta.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
+import { detectSlideTag } from "./song-tags";
+import { SongSuggestionsDropdown, type SongSuggestionItem } from "./SongSuggestionsDropdown";
 import { Tooltip } from "@/components/ui/tooltip";
 
 export type SongFilter = "all" | "favorites" | "recent" | "added" | "most" | "mine";
@@ -88,8 +94,49 @@ export function SongsPanel() {
   const setSongsSearch = useWorkspace((s) => s.setSongsSearch);
   const setScrollPosition = useWorkspace((s) => s.setScrollPosition);
   const setSelectedSongId = useWorkspace((s) => s.setSelectedSongId);
+  const pendingSearchFocus = useWorkspace((s) => s.pendingSearchFocus);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSlideRef = useRef<{ songId: number; slideIndex: number } | null>(null);
+  const slideProjectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPendingSlideProject = useCallback(() => {
+    if (slideProjectTimerRef.current) {
+      clearTimeout(slideProjectTimerRef.current);
+      slideProjectTimerRef.current = null;
+    }
+    pendingSlideRef.current = null;
+  }, []);
+  const handleSongScroll = useCallback(() => {
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    scrollSaveTimerRef.current = setTimeout(() => {
+      const el = listRef.current;
+      if (el) setScrollPosition("songs", el.scrollTop);
+    }, 180);
+  }, [setScrollPosition]);
+  useEffect(() => () => {
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    cancelPendingSlideProject();
+  }, [cancelPendingSlideProject]);
+
+  useEffect(() => {
+    const focusInput = () => {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+      setPendingSearchFocus(null);
+    };
+    if (pendingSearchFocus === "songs") {
+      focusInput();
+    }
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === "songs") focusInput();
+    };
+    window.addEventListener("workspace:focus-search", handler);
+    return () => window.removeEventListener("workspace:focus-search", handler);
+  }, [pendingSearchFocus, setPendingSearchFocus]);
   const listRef = useRef<HTMLDivElement>(null);
   const lastSearchKeyRef = useRef<string>("");
   // 120ms single debounce for instant search-as-you-type response
@@ -284,6 +331,7 @@ export function SongsPanel() {
   }, [selectedSongId, userSongs, loaded]);
 
   const project = (song: Song, slideIndex: number) => {
+    cancelPendingSlideProject();
     touchUserSong(song.id);
     const text = song.slides[slideIndex] ?? song.content;
     projectSongSlide({
@@ -293,6 +341,12 @@ export function SongsPanel() {
       title: song.title,
       text,
     });
+    const nextSlide = song.slides[slideIndex + 1];
+    useLiveExtras.getState().setNextSlidePreview(
+      nextSlide
+        ? { label: `${song.title} · Slide ${slideIndex + 2}`, text: nextSlide }
+        : null,
+    );
     setActiveSlideById((m) => ({ ...m, [song.id]: slideIndex }));
     pushRecent({
       songId: song.id,
@@ -304,6 +358,7 @@ export function SongsPanel() {
   };
 
   const openSong = (song: Song) => {
+    cancelPendingSlideProject();
     selectSong(song.id);
     const slideIndex = activeSlideById[song.id] ?? 0;
     setActiveSlideById((m) => ({ ...m, [song.id]: slideIndex }));
@@ -366,6 +421,25 @@ export function SongsPanel() {
       else openSong(h.song);
     }),
   });
+  const scheduleSlideNav = (delta: number) => {
+    if (!selectedSong) return;
+    const base =
+      pendingSlideRef.current?.songId === selectedSong.id
+        ? pendingSlideRef.current.slideIndex
+        : (activeSlideById[selectedSong.id] ?? 0);
+    const maxIdx = Math.max(0, selectedSong.slides.length - 1);
+    const targetIdx = Math.max(0, Math.min(base + delta, maxIdx));
+    if (targetIdx === base) return;
+    const targetSong = selectedSong;
+    pendingSlideRef.current = { songId: targetSong.id, slideIndex: targetIdx };
+    setActiveSlideById((m) => ({ ...m, [targetSong.id]: targetIdx }));
+    if (slideProjectTimerRef.current) clearTimeout(slideProjectTimerRef.current);
+    slideProjectTimerRef.current = setTimeout(() => {
+      slideProjectTimerRef.current = null;
+      pendingSlideRef.current = null;
+      project(targetSong, targetIdx);
+    }, 220);
+  };
   useShortcut({
     id: "songs.next-slide",
     label: "Next slide",
@@ -374,12 +448,7 @@ export function SongsPanel() {
     scope: "songs",
     allowInInput: true,
     priority: 20,
-    handler: guarded(() => {
-      if (!selectedSong) return;
-      const cur = activeSlideById[selectedSong.id] ?? 0;
-      const next = Math.min(cur + 1, selectedSong.slides.length - 1);
-      if (next !== cur) project(selectedSong, next);
-    }),
+    handler: guarded(() => scheduleSlideNav(+1)),
   });
   useShortcut({
     id: "songs.prev-slide",
@@ -389,12 +458,7 @@ export function SongsPanel() {
     scope: "songs",
     allowInInput: true,
     priority: 20,
-    handler: guarded(() => {
-      if (!selectedSong) return;
-      const cur = activeSlideById[selectedSong.id] ?? 0;
-      const prev = Math.max(0, cur - 1);
-      if (prev !== cur) project(selectedSong, prev);
-    }),
+    handler: guarded(() => scheduleSlideNav(-1)),
   });
   useShortcut({
     id: "songs.close",
@@ -404,7 +468,10 @@ export function SongsPanel() {
     keys: ["Escape"],
     scope: "songs",
     allowInInput: true,
-    handler: guarded(() => selectSong(null)),
+    handler: guarded(() => {
+      cancelPendingSlideProject();
+      selectSong(null);
+    }),
   });
   useShortcut({
     id: "songs.favorite",
@@ -502,8 +569,8 @@ export function SongsPanel() {
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1.5">
         <Music className="h-4 w-4 shrink-0 text-primary" />
         <div className="relative flex-1 min-w-[160px]">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <SongSearchInput inputRef={inputRef} />
+          <Search className="pointer-events-none absolute left-2 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <SongSearchInput inputRef={inputRef} allSongs={allSongs} />
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -599,10 +666,7 @@ export function SongsPanel() {
                 query={query}
                 compact
                 listRef={listRef}
-                onScroll={() => {
-                  const el = listRef.current;
-                  if (el) setScrollPosition("songs", el.scrollTop);
-                }}
+                onScroll={handleSongScroll}
               />
             }
             right={
@@ -810,25 +874,138 @@ function SlideEmptyState() {
 }
 
 function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedText }: SlideProps) {
+  const meta = useSongMeta((s) => s.bySongId[song.id]);
+  const setMeta = useSongMeta((s) => s.setMeta);
+  const addRunSheetItem = useRunSheet((s) => s.addItem);
+  const [showMeta, setShowMeta] = useState(false);
+  const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const lastScrolledKeyRef = useRef<string | null>(null);
+  const tags = useMemo(() => song.slides.map((s, i) => detectSlideTag(s, i)), [song.slides]);
+
+  useEffect(() => {
+    const key = `${song.id}:${activeSlide}`;
+    if (lastScrolledKeyRef.current === key) return;
+    lastScrolledKeyRef.current = key;
+    slideRefs.current[activeSlide]?.scrollIntoView({ behavior: "auto", block: "nearest" });
+  }, [song.id, activeSlide]);
+
+  const jumpTo = (i: number) => {
+    onSelect(i);
+    slideRefs.current[i]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col border-l border-border">
-      <div className="flex items-center gap-2 border-b border-border bg-muted/20 px-2 py-1.5">
-        <Music className="h-3.5 w-3.5 text-primary" />
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-2 py-1.5">
+        <Music className="h-3.5 w-3.5 shrink-0 text-primary" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[12px] font-semibold">{song.title}</div>
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[12px] font-semibold">{song.title}</span>
+            {meta?.key && (
+              <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-px text-[9px] font-bold text-emerald-400">
+                Key: {meta.key}
+              </span>
+            )}
+            {meta?.bpm && (
+              <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-px text-[9px] font-bold text-sky-400">
+                {meta.bpm} BPM
+              </span>
+            )}
+          </div>
           <div className="text-[10px] text-muted-foreground">
             {song.slides.length} slide{song.slides.length === 1 ? "" : "s"}
+            {meta?.capo ? ` · Capo ${meta.capo}` : ""}
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowMeta((v) => !v)}
+          className={cn(
+            "inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition",
+            showMeta
+              ? "border-primary/50 bg-primary/10 text-primary"
+              : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+          title="Key / Capo / Tempo / Operator Notes (never projected)"
+        >
+          Key/Note
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            addRunSheetItem({
+              kind: "song",
+              title: song.title,
+              subtitle: `${song.slides.length} slides`,
+              payload: { songId: song.id, slideIndex: activeSlide },
+            });
+            toast.success(`Added "${song.title}" to Run Sheet`);
+          }}
+          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border px-2 text-[11px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          title="Add song to Sunday Service Run Sheet"
+        >
+          <ListPlus className="h-3.5 w-3.5" />
+        </button>
         <Tooltip content="Edit song">
           <button
             onClick={onEdit}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border px-2 text-[11px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
           >
             <Pencil className="h-3.5 w-3.5" /> Edit
           </button>
         </Tooltip>
       </div>
+
+      {/* Operator-only Key / Capo / BPM / Notes Strip */}
+      {showMeta && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 px-2.5 py-2 text-[11px]">
+          <input
+            value={meta?.key ?? ""}
+            onChange={(e) => setMeta(song.id, { key: e.target.value })}
+            placeholder="Key (G, Dm)"
+            className="h-7 w-20 rounded border border-border bg-background px-2 text-[11px] outline-none focus:border-primary"
+          />
+          <input
+            value={meta?.capo ?? ""}
+            onChange={(e) => setMeta(song.id, { capo: e.target.value })}
+            placeholder="Capo"
+            className="h-7 w-16 rounded border border-border bg-background px-2 text-[11px] outline-none focus:border-primary"
+          />
+          <input
+            value={meta?.bpm ?? ""}
+            onChange={(e) => setMeta(song.id, { bpm: e.target.value })}
+            placeholder="BPM"
+            className="h-7 w-16 rounded border border-border bg-background px-2 text-[11px] outline-none focus:border-primary"
+          />
+          <input
+            value={meta?.notes ?? ""}
+            onChange={(e) => setMeta(song.id, { notes: e.target.value })}
+            placeholder="Operator note / chord cue (private — never projected)"
+            className="h-7 min-w-[160px] flex-1 rounded border border-border bg-background px-2 text-[11px] outline-none focus:border-primary"
+          />
+        </div>
+      )}
+
+      {/* Color-coded Section Tag Quick-Jump Pills (V1, C, V2, B, PC, O) */}
+      {song.slides.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1 border-b border-border bg-card/60 px-2 py-1">
+          {tags.map((tag, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => jumpTo(i)}
+              title={`${tag.label} (Slide ${i + 1})`}
+              className={cn(
+                "cursor-pointer rounded border px-1.5 py-0.5 text-[10px] font-bold transition",
+                tag.pillClass,
+                activeSlide === i && "ring-1 ring-current",
+              )}
+            >
+              {tag.short}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {/* Slide grid — never more than 2 columns so each card stays wide
@@ -839,24 +1016,31 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
             const isProjected =
               !!projectedText && projectedText.startsWith(truncateGraphemes(s, 24));
             const lines = s.split("\n").length;
+            const tag = tags[i];
             return (
               <div
                 key={i}
+                ref={(el) => {
+                  slideRefs.current[i] = el;
+                }}
                 onClick={() => {
                   onSelect(i);
                   onProject(i);
                 }}
                 className={cn(
-                  "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border-2 bg-card/80 transition-all",
-                  "hover:-translate-y-px hover:border-primary/70 hover:shadow-md",
+                  "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border bg-card transition-colors duration-100",
+                  "hover:border-primary/70",
                   isProjected
-                    ? "border-primary ring-2 ring-primary/40"
+                    ? "border-2 border-primary ring-1 ring-primary/40"
                     : isActive
-                      ? "border-primary/60"
-                      : "border-border",
+                      ? "border-primary bg-primary/[0.05] ring-1 ring-primary/35"
+                      : "border-border/60",
                 )}
               >
                 <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <span className={cn("rounded border px-1 py-px text-[9px]", tag.pillClass)}>
+                    {tag.short}
+                  </span>
                   <span>Slide {i + 1}</span>
                   <span className="text-muted-foreground/60">
                     · {lines} line{lines === 1 ? "" : "s"}
@@ -869,7 +1053,7 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                   )}
                 </div>
                 {/* No line-clamp — slide must show full lyric content. */}
-                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[14px] leading-relaxed">
+                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[14.5px] leading-[1.65]">
                   {s}
                 </pre>
                 <div className="flex items-center justify-end border-t border-border/40 bg-muted/20 px-2 py-1">
@@ -878,7 +1062,7 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                       e.stopPropagation();
                       onProject(i);
                     }}
-                    className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
                   >
                     <Send className="h-3 w-3" /> Project
                   </button>
@@ -892,24 +1076,172 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
   );
 }
 
-function SongSearchInput({ inputRef }: { inputRef: React.RefObject<HTMLInputElement | null> }) {
+function SongSearchInput({
+  inputRef,
+  allSongs,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  allSongs: Song[] | null;
+}) {
   const query = useSongsStore((s) => s.query);
   const setQuery = useSongsStore((s) => s.setQuery);
   const setSongsSearch = useWorkspace((s) => s.setSongsSearch);
+  const searchHistory = useSongMeta((s) => s.searchHistory);
+  const addSearchHistory = useSongMeta((s) => s.addSearchHistory);
+  const removeSearchHistory = useSongMeta((s) => s.removeSearchHistory);
+  const clearSearchHistory = useSongMeta((s) => s.clearSearchHistory);
+
+  const [open, setOpen] = useState(false);
+  const [highlightIdx, setHighlightIdx] = useState(-1);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOut = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onOut);
+    return () => document.removeEventListener("mousedown", onOut);
+  }, [open]);
+
+  const deferredQuery = useDeferredValue(query);
+  const [workerTitles, setWorkerTitles] = useState<string[]>([]);
+
+  useEffect(() => {
+    const q = deferredQuery.trim();
+    if (q.length < 2) {
+      setWorkerTitles([]);
+      return;
+    }
+    let cancelled = false;
+    void suggestSongTitlesInWorker(q, 6).then((titles) => {
+      if (!cancelled) setWorkerTitles(titles);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [deferredQuery]);
+
+  const suggestions = useMemo<SongSuggestionItem[]>(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    if (!q) return [];
+    const out: SongSuggestionItem[] = [];
+    const seen = new Set<string>();
+    const lastWord = q.split(/\s+/).pop() ?? q;
+
+    // 1. Tanglish → Tamil suggestions (O(dict), tiny)
+    if (/^[a-z]+$/.test(lastWord)) {
+      const exact = TANGLISH_MAP[lastWord];
+      if (exact) {
+        out.push({ value: lastWord, label: lastWord, sublabel: exact, kind: "tanglish" });
+        seen.add(exact);
+      }
+      for (const [k, v] of Object.entries(TANGLISH_MAP)) {
+        if (out.length >= 6) break;
+        if (k !== lastWord && k.startsWith(lastWord) && !seen.has(v)) {
+          seen.add(v);
+          out.push({ value: k, label: k, sublabel: v, kind: "tanglish" });
+        }
+      }
+    }
+
+    // 2. Song title hits pre-searched off-thread in the Web Worker across ALL 17,000+ songs
+    for (const title of workerTitles) {
+      if (out.length >= 12) break;
+      if (!seen.has(title)) {
+        seen.add(title);
+        out.push({ value: title, label: title, kind: "title" });
+      }
+    }
+    return out;
+  }, [deferredQuery, workerTitles]);
+
+  const applySelection = (val: string) => {
+    setQuery(val);
+    setSongsSearch({ query: val });
+    addSearchHistory(val);
+    setOpen(false);
+    setHighlightIdx(-1);
+  };
 
   return (
-    <Input
-      ref={inputRef}
-      value={query}
-      onChange={(e) => {
-        const val = e.target.value;
-        setQuery(val);
-        setSongsSearch({ query: val });
-      }}
-      placeholder="yesu · anbu · vaazhvu · இயேசு · title · lyric…"
-      className="h-8 pl-7 text-sm"
-      autoFocus
-    />
+    <div ref={wrapRef} className="relative">
+      <Input
+        ref={inputRef}
+        value={query}
+        onChange={(e) => {
+          const val = e.target.value;
+          setQuery(val);
+          setSongsSearch({ query: val });
+          setOpen(true);
+          setHighlightIdx(-1);
+        }}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onKeyDown={(e) => {
+          const len = query.trim() ? suggestions.length : searchHistory.length;
+          if (open && len > 0) {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              e.stopPropagation();
+              setHighlightIdx((i) => (i < len - 1 ? i + 1 : 0));
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              e.stopPropagation();
+              setHighlightIdx((i) => (i > 0 ? i - 1 : -1));
+              return;
+            }
+            if (e.key === "Enter" && highlightIdx >= 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              const chosen = query.trim() ? suggestions[highlightIdx]?.value : searchHistory[highlightIdx];
+              if (chosen) applySelection(chosen);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(false);
+              return;
+            }
+          }
+          if (e.key === "Enter" && query.trim()) {
+            addSearchHistory(query.trim());
+            setOpen(false);
+          }
+        }}
+        placeholder="yesu · anbu · vaazhvu · இயேசு · title · lyric…"
+        className="h-8 pl-7 pr-7 text-sm"
+      />
+      {query && (
+        <button
+          type="button"
+          onClick={() => {
+            setQuery("");
+            setSongsSearch({ query: "" });
+            setOpen(true);
+            inputRef.current?.focus();
+          }}
+          title="Clear search"
+          className="absolute right-1.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      )}
+      {open && (
+        <SongSuggestionsDropdown
+          query={query}
+          suggestions={suggestions}
+          history={searchHistory}
+          highlightIdx={highlightIdx}
+          onSelect={applySelection}
+          onDeleteHistory={removeSearchHistory}
+          onClearHistory={clearSearchHistory}
+        />
+      )}
+    </div>
   );
 }
 
@@ -965,6 +1297,7 @@ const SongRow = memo(
     query,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }: any) {
+    const songMeta = useSongMeta((s) => s.bySongId[song.id]);
     return (
       <div
         key={virtualItem.key}
@@ -995,6 +1328,16 @@ const SongRow = memo(
               </span>
               {isMine && (
                 <span className="rounded bg-primary/10 px-1 text-[10px] text-primary">Mine</span>
+              )}
+              {songMeta?.key && (
+                <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] font-bold text-emerald-400">
+                  {songMeta.key}
+                </span>
+              )}
+              {songMeta?.bpm && (
+                <span className="shrink-0 rounded bg-sky-500/15 px-1 text-[9px] font-bold text-sky-400">
+                  {songMeta.bpm}
+                </span>
               )}
             </div>
 

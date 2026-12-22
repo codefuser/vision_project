@@ -22,6 +22,7 @@ import {
   Filter,
   Languages,
   Check,
+  ListPlus,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -38,6 +39,8 @@ import {
 import { useTextItems, splitTextSlides, type TextItem } from "@/stores/text-items.store";
 import { projectTextSlide } from "@/projection/adapters/text.adapter";
 import { useProjection } from "@/stores/projection.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
 import { convertCompleted } from "@/lib/text/tanglish";
 import { searchTextItems } from "@/lib/text/search";
 import { useWorkspace } from "@/features/workspace/workspace.store";
@@ -77,10 +80,25 @@ function formatAgo(ts: number): string {
 }
 
 const STARTER_SAMPLES = [
-  { title: "Welcome", content: "Welcome to our service\n\nMay God bless you abundantly" },
+  {
+    title: "Welcome",
+    content: "Welcome to our Sunday Worship Service\n\nகர்த்தருடைய நாமத்திற்கு ஸ்தோத்திரம்!\nஉங்களை அன்புடன் வரவேற்கிறோம்",
+  },
+  {
+    title: "Offering",
+    content: "Tithes & Offerings\n\nஉற்சாகமாய் கொடுக்கிறவனிடத்தில் தேவன் பிரியமாயிருக்கிறார்\n2 Corinthians 9:7",
+  },
+  {
+    title: "Communion",
+    content: "Holy Communion\n\nஎன்னை நினைவுகூரும்படி இதைச் செய்யுங்கள்\n1 Corinthians 11:24",
+  },
   {
     title: "Prayer Points",
     content: "Pray for the sick\n\nPray for the nation\n\nPray for revival",
+  },
+  {
+    title: "Birthday Wishes",
+    content: "Happy Birthday!\n\nகர்த்தர் உங்களை ஆசீர்வதித்து காப்பாராக\nNumbers 6:24",
   },
 ];
 
@@ -100,6 +118,27 @@ export function TextPanel() {
   const setTextSearch = useWorkspace((s) => s.setTextSearch);
   const setSelectedTextId = useWorkspace((s) => s.setSelectedTextId);
   const setScrollPosition = useWorkspace((s) => s.setScrollPosition);
+  const pendingSearchFocus = useWorkspace((s) => s.pendingSearchFocus);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const focusInput = () => {
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+      setPendingSearchFocus(null);
+    };
+    if (pendingSearchFocus === "text") {
+      focusInput();
+    }
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === "text") focusInput();
+    };
+    window.addEventListener("workspace:focus-search", handler);
+    return () => window.removeEventListener("workspace:focus-search", handler);
+  }, [pendingSearchFocus, setPendingSearchFocus]);
 
   const [selectedId, setSelectedId] = useState<string | null>(() => wsSelectedTextId);
   const [query, setQuery] = useState(() => wsTextSearch.query);
@@ -115,10 +154,18 @@ export function TextPanel() {
   const [savingPending, setSavingPending] = useState(false);
   const [, forceTick] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync search/filter/selection to workspace store
+  useEffect(() => () => {
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+  }, []);
+
+  // Sync search/filter/selection to workspace store (debounced so typing never stalls)
   useEffect(() => {
-    setTextSearch({ query, filter });
+    const t = setTimeout(() => {
+      setTextSearch({ query, filter });
+    }, 150);
+    return () => clearTimeout(t);
   }, [query, filter]);
   useEffect(() => {
     setSelectedTextId(selectedId);
@@ -243,6 +290,12 @@ export function TextPanel() {
       title: cleanTitle,
       text,
     });
+    const nextSlide = slides[i + 1];
+    useLiveExtras.getState().setNextSlidePreview(
+      nextSlide
+        ? { label: `${cleanTitle || "Text"} · Slide ${i + 2}`, text: nextSlide }
+        : null,
+    );
     setActiveSlide(i);
     pushRecent(selected.id, i);
     toast.success(`${cleanTitle || "Text"} · slide ${i + 1}`);
@@ -349,6 +402,7 @@ export function TextPanel() {
         <div className="relative flex-1 min-w-[160px]">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={searchInputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search text items…"
@@ -401,8 +455,11 @@ export function TextPanel() {
           <div
             ref={listRef}
             onScroll={() => {
-              const el = listRef.current;
-              if (el) setScrollPosition("text", el.scrollTop);
+              if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+              scrollSaveTimerRef.current = setTimeout(() => {
+                const el = listRef.current;
+                if (el) setScrollPosition("text", el.scrollTop);
+              }, 180);
             }}
             className="min-h-0 overflow-y-auto border-r border-border"
           >
@@ -567,6 +624,22 @@ export function TextPanel() {
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
+                  <Tooltip content="Add to Sunday Service Run Sheet">
+                    <button
+                      onClick={() => {
+                        useRunSheet.getState().addItem({
+                          kind: "text",
+                          title: draftTitle.trim() || "Text Slide",
+                          subtitle: (draftContent || "").slice(0, 60),
+                          payload: { text: slides[activeSlide] ?? draftContent },
+                        });
+                        toast.success(`Added "${draftTitle.trim() || "Text"}" to Run Sheet`);
+                      }}
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <ListPlus className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <Tooltip content="Duplicate (Ctrl+D)">
                     <button
                       onClick={handleDuplicate}

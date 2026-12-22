@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Group, Panel, Separator, type PanelImperativeHandle } from "react-resizable-panels";
-import { ChevronUp, ChevronDown, MonitorPlay, Type as TypeIcon, LayoutGrid } from "lucide-react";
 import { LivePreviewPanel } from "./LivePreviewPanel";
 import { TextFormattingPanel } from "./TextFormattingPanel";
 import { WorkspaceTabsPanel } from "./WorkspaceTabsPanel";
+import { WorkspaceStatusBar } from "./WorkspaceStatusBar";
+import { RunSheetPanel } from "./RunSheetPanel";
+import { StageAndCountdownDialog } from "./StageAndCountdownDialog";
+import { CloudSyncDialog } from "./CloudSyncDialog";
+import { SermonNotesDialog } from "@/features/bible/SermonNotesDrawer";
 import { FocusManagerProvider } from "./focus-manager";
 import { useWorkspace, type PanelVisibility } from "./workspace.store";
 import { useProjection } from "@/stores/projection.store";
+import { formatCountdown, initLiveExtrasChannel, useLiveExtras } from "@/stores/live-extras.store";
+import { startStageRelay } from "@/lib/sync/stage-relay";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,7 +42,7 @@ const RIGHT_MIN_WIDTH = 320;
 const TABS_COLLAPSED_WIDTH = 48;
 
 export function ProjectionWorkspace() {
-  const { visible, togglePanel, showPanel } = useWorkspace();
+  const { visible, showPanel } = useWorkspace();
   const textFormatCollapsed = useWorkspace((s) => s.textFormatCollapsed);
   const setTextFormatCollapsed = useWorkspace((s) => s.setTextFormatCollapsed);
   const tabsCollapsed = useWorkspace((s) => s.tabsCollapsed);
@@ -44,18 +50,56 @@ export function ProjectionWorkspace() {
   const leftPanelLayout = useWorkspace((s) => s.leftPanelLayout) ?? undefined;
   const setLeftPanelWidth = useWorkspace((s) => s.setLeftPanelWidth);
   const setLeftPanelLayout = useWorkspace((s) => s.setLeftPanelLayout);
-  const resetLayout = useWorkspace((s) => s.resetLayout);
-  const [resetNonce, setResetNonce] = useState(0);
   const [isDraggingHorizontal, setIsDraggingHorizontal] = useState(false);
+  const [runSheetOpen, setRunSheetOpen] = useState(false);
+  const [stageDialogOpen, setStageDialogOpen] = useState(false);
+  const [sermonNotesOpen, setSermonNotesOpen] = useState(false);
+  const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
 
   const init = useProjection((s) => s.init);
   const send = useProjection((s) => s.send);
+  const textOverlay = useProjection((s) => s.state?.textOverlay ?? null);
+  const countdown = useLiveExtras((s) => s.countdown);
+  const pauseCountdown = useLiveExtras((s) => s.pauseCountdown);
 
   useEffect(() => {
     init();
+    initLiveExtrasChannel();
     send({ type: "PING" });
+    if (useLiveExtras.getState().relayActive) {
+      startStageRelay();
+    }
   }, [init, send]);
+
+  // Automatically record projected text overlays for Alt+Z Recall Previous
+  useEffect(() => {
+    if (textOverlay && textOverlay.kind !== "announcement") {
+      useLiveExtras.getState().pushRecall(textOverlay);
+    }
+  }, [textOverlay]);
+
+  // Live countdown ticker when projecting countdown to the main projector
+  useEffect(() => {
+    if (!countdown.running || !countdown.projectToMain || !countdown.targetTs) return;
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((countdown.targetTs! - Date.now()) / 1000));
+      send({
+        type: "LOAD_TEXT",
+        overlay: {
+          reference: countdown.label || "Service starts in",
+          text: formatCountdown(rem),
+          kind: "announcement",
+        },
+      });
+      if (rem <= 0) {
+        pauseCountdown();
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [countdown.running, countdown.projectToMain, countdown.targetTs, countdown.label, send, pauseCountdown]);
 
   const allHidden = !visible.preview && !visible.textFormat && !visible.tabs;
   const leftVisible = visible.preview || visible.textFormat;
@@ -63,7 +107,7 @@ export function ProjectionWorkspace() {
   const leftLayout = visible.preview && visible.textFormat ? leftPanelLayout : undefined;
 
   const outerKey = `outer-${leftVisible ? 1 : 0}-${visible.tabs ? 1 : 0}-${tabsCollapsed ? "c" : "o"}`;
-  const leftKey = `left-${visible.preview ? 1 : 0}-${visible.textFormat ? 1 : 0}-${resetNonce}`;
+  const leftKey = `left-${visible.preview ? 1 : 0}-${visible.textFormat ? 1 : 0}`;
   const rightWidth = visible.tabs && tabsCollapsed ? TABS_COLLAPSED_WIDTH : undefined;
 
   // Drive the bottom panel size from the persisted collapsed flag.
@@ -133,45 +177,9 @@ export function ProjectionWorkspace() {
     setMounted(true);
   }, []);
 
-  const handleResetLayout = () => {
-    resetLayout();
-    setResetNonce((n: number) => n + 1);
-  };
-
   return (
     <FocusManagerProvider>
       <div className="flex h-full min-h-0 flex-col bg-background">
-        {/* Workspace dock controls — original inline toolbar (Preview / Text / Tabs). */}
-        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border bg-muted/20 px-2 pr-44">
-          <DockButton
-            label="Preview"
-            icon={MonitorPlay}
-            active={visible.preview}
-            onClick={() => togglePanel("preview")}
-          />
-          <DockButton
-            label="Text"
-            icon={TypeIcon}
-            active={visible.textFormat}
-            onClick={() => togglePanel("textFormat")}
-          />
-          <DockButton
-            label="Tabs"
-            icon={LayoutGrid}
-            active={visible.tabs}
-            onClick={() => togglePanel("tabs")}
-          />
-          <div className="ml-auto">
-            <button
-              onClick={handleResetLayout}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-              title="Reset Workspace Layout to defaults"
-            >
-              Reset Layout
-            </button>
-          </div>
-        </div>
-
         <div className="min-h-0 flex-1">
           {allHidden ? (
             <EmptyDock onShow={showPanel} visible={visible} />
@@ -256,41 +264,21 @@ export function ProjectionWorkspace() {
             </div>
           )}
         </div>
+
+        <WorkspaceStatusBar
+          runSheetOpen={runSheetOpen}
+          onToggleRunSheet={() => setRunSheetOpen((v) => !v)}
+          onOpenStageControls={() => setStageDialogOpen(true)}
+          onOpenSermonNotes={() => setSermonNotesOpen(true)}
+          onOpenCloudSync={() => setCloudSyncOpen(true)}
+        />
+
+        <RunSheetPanel open={runSheetOpen} onClose={() => setRunSheetOpen(false)} />
+        <StageAndCountdownDialog open={stageDialogOpen} onOpenChange={setStageDialogOpen} />
+        <SermonNotesDialog open={sermonNotesOpen} onOpenChange={setSermonNotesOpen} />
+        <CloudSyncDialog open={cloudSyncOpen} onOpenChange={setCloudSyncOpen} />
       </div>
     </FocusManagerProvider>
-  );
-}
-
-function DockButton({
-  label,
-  icon: Icon,
-  active,
-  onClick,
-}: {
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition",
-        active
-          ? "border-primary/30 bg-primary/10 text-primary"
-          : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
-      )}
-      title={active ? `Hide ${label}` : `Show ${label}`}
-    >
-      <Icon className="h-3 w-3" />
-      {label}
-      {active ? (
-        <ChevronUp className="h-3 w-3 opacity-60" />
-      ) : (
-        <ChevronDown className="h-3 w-3 opacity-60" />
-      )}
-    </button>
   );
 }
 

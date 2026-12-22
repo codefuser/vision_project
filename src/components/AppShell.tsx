@@ -21,11 +21,13 @@ import {
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { useSettings } from "@/stores/settings.store";
 import { useProjection } from "@/stores/projection.store";
+import { initLiveExtrasChannel, useLiveExtras } from "@/stores/live-extras.store";
 import { projectionEngine } from "@/projection";
 import { GlobalFavoritesPopover } from "@/components/GlobalFavoritesPopover";
 import { AppStartupProvider } from "@/components/AppStartupProvider";
 import { ShortcutTooltip } from "@/components/ShortcutTooltip";
 import { useWorkspace } from "@/features/workspace/workspace.store";
+import { WorkspaceViewMenu } from "@/features/workspace/WorkspaceViewMenu";
 import { cn } from "@/lib/utils";
 import { StartupScreen } from "@/components/StartupScreen";
 import { useSessionHistory } from "@/features/history/session-history.store";
@@ -80,12 +82,26 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useHostLiveQr();
   const isLiveQrActive = Boolean(liveQrSession && !isLiveQrExpired);
   const isInitialized = useAuthStore((s) => s.isInitialized);
+  const uiAccent = useLiveExtras((s) => s.uiAccent);
+  const uiDensity = useLiveExtras((s) => s.uiDensity);
   const user = useAuthStore((s) => s.user);
   const profile = useAuthStore((s) => s.profile);
   const isAuth = Boolean(user || profile?.church_name);
 
   useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (uiAccent === "default") document.documentElement.removeAttribute("data-accent");
+    else document.documentElement.setAttribute("data-accent", uiAccent);
+  }, [uiAccent]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.setAttribute("data-density", uiDensity);
+  }, [uiDensity]);
+
+  useEffect(() => {
     init();
+    initLiveExtrasChannel();
     projectionEngine.bootstrap();
     initBackupScheduler();
     void useAuthStore.getState().init();
@@ -273,8 +289,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <AppStartupProvider>
-          {/* Integrated top bar — projector + favorites + theme controls. Compact, anchored, not floating. */}
-          <header className="flex h-10 shrink-0 items-center justify-end gap-2 border-b border-border bg-background px-3 select-none">
+          {/* Integrated top bar — View dropdown on left (Project), projector + favorites + theme controls on right. */}
+          <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 select-none">
+            <div className="flex items-center gap-2">
+              {(pathname === "/project" || pathname.startsWith("/project/")) && (
+                <WorkspaceViewMenu />
+              )}
+            </div>
+            <div className="flex items-center gap-2">
             <button
               onClick={() => setDialogOpen(true)}
               className={cn(
@@ -352,6 +374,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Monitor className="h-4 w-4" />
               )}
             </button>
+            </div>
           </header>
           <main className="flex-1 overflow-hidden">{children}</main>
         </AppStartupProvider>
@@ -381,7 +404,7 @@ const NavItem = memo(({
         className={cn(
           "relative flex h-9 cursor-pointer items-center gap-3 overflow-hidden rounded-md px-2.5 text-sm transition-colors duration-150",
           active
-            ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+            ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r-full before:bg-primary"
             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
         )}
       >

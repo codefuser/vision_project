@@ -1,5 +1,8 @@
 import { BIBLE_BOOKS, type BibleBookMeta } from "./books";
 import type { BibleData, BibleLang } from "./loader";
+import { TANGLISH_MAP, normalizeUnicodeNFC } from "./tanglish-map";
+
+export { TANGLISH_MAP, normalizeUnicodeNFC };
 
 export interface VerseHit {
   book: number;
@@ -11,6 +14,24 @@ export interface VerseHit {
   score: number;
   /** Tokens that matched (for in-card highlighting). */
   matched?: string[];
+  /** Which language dataset triggered the match. */
+  matchedLang?: "en" | "ta" | "both";
+}
+
+export interface BibleSearchOptions {
+  testament?: "OT" | "NT";
+  /** 0-based inclusive book index. */
+  fromBook?: number;
+  /** 0-based inclusive book index. */
+  toBook?: number;
+}
+
+export interface BibleSearchResponse {
+  hits: VerseHit[];
+  totalMatches: number;
+  otCount: number;
+  ntCount: number;
+  searchMs: number;
 }
 
 export interface ParsedRef {
@@ -97,10 +118,23 @@ export function parseReference(input: string): ParsedRef | null {
 }
 
 function matchBook(token: string): BibleBookMeta | null {
-  const t = token.toLowerCase().replace(/\s+/g, " ").trim();
+  const t = normalizeUnicodeNFC(token).toLowerCase().replace(/\s+/g, " ").trim();
   if (!t) return null;
   const tNoSpace = t.replace(/\s+/g, "");
   for (const b of BIBLE_BOOKS) if (b.aliases.includes(t) || b.aliases.includes(tNoSpace)) return b;
+
+  // Check Bible_my_gift Tanglish phonetic book map (e.g. aathi, aathiyahamam, sangitham, yovan)
+  const mappedTa = TANGLISH_MAP[tNoSpace] || TANGLISH_MAP[t];
+  if (mappedTa) {
+    const byMap = BIBLE_BOOKS.find(
+      (b) =>
+        b.nameTa === mappedTa ||
+        b.nameTa.includes(mappedTa) ||
+        mappedTa.includes(b.nameTa),
+    );
+    if (byMap) return byMap;
+  }
+
   let best: { b: BibleBookMeta; len: number } | null = null;
   for (const b of BIBLE_BOOKS)
     for (const a of b.aliases) {
@@ -221,6 +255,7 @@ function verseHit(
   lang: BibleLang,
   score: number,
   matched?: string[],
+  matchedLang?: "en" | "ta" | "both",
 ): VerseHit {
   return {
     book: book.index,
@@ -231,84 +266,210 @@ function verseHit(
     text,
     score,
     matched,
+    matchedLang,
   };
 }
 
-/* ───────── Per-verse normalization cache ───────── */
+/* ───────── Separate per-language caches (prevents cross-language cache poisoning) ───────── */
 
-const normCache = new Map<string, { lower: string; norm: string }>();
+const enLowerCache = new Map<string, string>();
+const taNfcCache = new Map<string, string>();
 
-function getNorm(
-  text: string,
-  isTamilQuery: boolean,
-): { lower: string; norm: string } {
-  const cached = normCache.get(text);
-  if (cached) return cached;
-  const entry = {
-    lower: text.toLowerCase(),
-    norm: isTamilQuery ? normalizeTamil(text) : normalizeTanglish(text),
-  };
-  normCache.set(text, entry);
-  return entry;
+function getEnLower(text: string): string {
+  let cached = enLowerCache.get(text);
+  if (cached === undefined) {
+    cached = text.toLowerCase();
+    enLowerCache.set(text, cached);
+  }
+  return cached;
 }
 
-/* ───────── Full-text search with normalization + ranking ───────── */
+function getTaNfc(text: string): string {
+  let cached = taNfcCache.get(text);
+  if (cached === undefined) {
+    cached = normalizeUnicodeNFC(text);
+    taNfcCache.set(text, cached);
+  }
+  return cached;
+}
 
-function fullTextSearch(
+/* ───────── Full-text search across ALL 31,102 verses (Bible_my_gift-style) ───────── */
+
+export function fullTextSearch(
   query: string,
   data: BibleData,
   lang: BibleLang,
-  limit: number,
+  limit = 120,
+  dataOther?: BibleData | null,
+  langOther?: BibleLang | null,
+  options?: BibleSearchOptions,
 ): VerseHit[] {
-  const qLower = query.toLowerCase();
+  return fullTextSearchWithMeta(query, data, lang, limit, dataOther, langOther, options).hits;
+}
+
+export function fullTextSearchWithMeta(
+  query: string,
+  data: BibleData,
+  lang: BibleLang,
+  limit = 200,
+  dataOther?: BibleData | null,
+  langOther?: BibleLang | null,
+  options?: BibleSearchOptions,
+): BibleSearchResponse {
+  const start = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const normQuery = normalizeUnicodeNFC(query);
+  if (!normQuery) {
+    return { hits: [], totalMatches: 0, otCount: 0, ntCount: 0, searchMs: 0 };
+  }
+  const qLower = normQuery.toLowerCase();
+  const isTamilQuery = /[\u0B80-\u0BFF]/.test(normQuery);
+
   const tokensRaw = qLower.split(/\s+/).filter(Boolean);
-  const tokensNorm = tokensRaw.map(normalizeForSearch).filter(Boolean);
-  const isTamilQuery = /[\u0B80-\u0BFF]/.test(query);
+  const tokenInfo = tokensRaw.map((tok) => {
+    const nfcTok = normalizeUnicodeNFC(tok);
+    const mappedTa = TANGLISH_MAP[tok] ?? null;
+    const tamilStem = isTamilQuery ? normalizeTamil(nfcTok) : null;
+    return { tok, nfcTok, mappedTa, tamilStem };
+  });
+
+  const singleMappedTa = tokensRaw.length === 1 ? (TANGLISH_MAP[tokensRaw[0]] ?? null) : null;
+
+  // Determine which dataset holds English and which holds Tamil
+  const taData = lang === "ta" ? data : langOther === "ta" ? dataOther : null;
+  const enData = lang === "en" ? data : langOther === "en" ? dataOther : null;
+
+  const testamentFilter = options?.testament;
+  const fromBook = options?.fromBook;
+  const toBook = options?.toBook;
+
   const hits: VerseHit[] = [];
+  let otCount = 0;
+  let ntCount = 0;
 
   for (let b = 0; b < data.length; b++) {
     const book = BIBLE_BOOKS[b];
     if (!book) continue;
+    if (testamentFilter && book.testament !== testamentFilter) continue;
+    if (fromBook != null && b < fromBook) continue;
+    if (toBook != null && b > toBook) continue;
+
     const chapters = data[b];
+    if (!chapters) continue;
+
     for (let c = 0; c < chapters.length; c++) {
       const verses = chapters[c];
-      for (let v = 0; v < verses.length; v++) {
-        const text = verses[v];
-        if (!text) continue;
-        const { lower, norm } = getNorm(text, isTamilQuery);
+      if (!verses) continue;
 
-        let exactHits = 0;
-        let normHits = 0;
+      for (let v = 0; v < verses.length; v++) {
+        const primaryText = verses[v];
+        if (!primaryText) continue;
+
+        const enTextRaw = enData?.[b]?.[c]?.[v] ?? (lang === "en" ? primaryText : "");
+        const taTextRaw = taData?.[b]?.[c]?.[v] ?? (lang === "ta" ? primaryText : "");
+
+        const enLower = enTextRaw ? getEnLower(enTextRaw) : "";
+        const taNfc = taTextRaw ? getTaNfc(taTextRaw) : "";
+
+        // Tier 1: Direct full phrase matches
+        const directTaPhrase = Boolean(taNfc && isTamilQuery && taNfc.includes(normQuery));
+        const directEnPhrase = Boolean(enLower && !isTamilQuery && enLower.includes(qLower));
+        const directSingleTanglish = Boolean(singleMappedTa && taNfc && taNfc.includes(singleMappedTa));
+
+        // Tier 2: Multi-word token matching (each token matches Tamil, English, or Tanglish map)
+        let exactCount = 0;
+        let mappedCount = 0;
+        let matchedEnAny = directEnPhrase;
+        let matchedTaAny = directTaPhrase || directSingleTanglish;
+        let allTokensMatched = true;
         const matched: string[] = [];
-        for (let i = 0; i < tokensRaw.length; i++) {
-          const rt = tokensRaw[i];
-          const nt = tokensNorm[i];
-          if (rt && lower.includes(rt)) {
-            exactHits++;
-            matched.push(rt);
-            continue;
-          }
-          if (nt && nt.length >= 2 && norm.includes(nt)) {
-            normHits++;
-            matched.push(rt);
+
+        for (let i = 0; i < tokenInfo.length; i++) {
+          const { tok, nfcTok, mappedTa } = tokenInfo[i];
+          const hitTaDirect = Boolean(taNfc && taNfc.includes(nfcTok));
+          const hitEnDirect = Boolean(enLower && enLower.includes(tok));
+          const hitTaMapped = Boolean(mappedTa && taNfc && taNfc.includes(mappedTa));
+
+          if (hitTaDirect || hitEnDirect) {
+            exactCount++;
+            if (hitTaDirect) {
+              matched.push(nfcTok);
+              matchedTaAny = true;
+            }
+            if (hitEnDirect) {
+              matched.push(tok);
+              matchedEnAny = true;
+            }
+            if (hitTaMapped && mappedTa) {
+              matched.push(mappedTa);
+              matchedTaAny = true;
+            }
+          } else if (hitTaMapped && mappedTa) {
+            mappedCount++;
+            matched.push(mappedTa);
+            matchedTaAny = true;
+          } else {
+            allTokensMatched = false;
+            break;
           }
         }
-        const totalHits = exactHits + normHits;
-        if (totalHits < tokensRaw.length) continue;
 
-        let score = totalHits * 50 + exactHits * 30;
-        if (lower.includes(qLower)) score += 100;
-        if (lower.startsWith(tokensRaw[0])) score += 15;
-        score -= Math.floor(text.length / 80);
+        if (!directTaPhrase && !directEnPhrase && !directSingleTanglish && !allTokensMatched) {
+          continue;
+        }
 
-        hits.push(verseHit(book, c + 1, v + 1, text, lang, score, matched));
-        if (hits.length >= limit) break;
+        if (book.testament === "OT") otCount++;
+        else ntCount++;
+
+        // Scoring: rank across ENTIRE Bible (Genesis -> Revelation)
+        let score = exactCount * 60 + mappedCount * 50;
+        if (directTaPhrase) score += 300;
+        if (directEnPhrase) score += 300;
+        if (directSingleTanglish) score += 220;
+
+        // Word-boundary / starts-with bonus for cleaner relevance
+        if (enLower && !isTamilQuery) {
+          const idx = enLower.indexOf(qLower);
+          if (idx === 0) score += 60;
+          else if (idx > 0 && !/[a-z]/.test(enLower[idx - 1])) score += 35;
+        } else if (taNfc && isTamilQuery) {
+          const idx = taNfc.indexOf(normQuery);
+          if (idx === 0) score += 60;
+          else if (idx > 0 && /\s/.test(taNfc[idx - 1])) score += 35;
+        }
+
+        // Mild preference for concise verses (great for church projection)
+        score -= Math.floor(primaryText.length / 90);
+
+        const uniqueMatched =
+          matched.length > 0
+            ? Array.from(new Set(matched))
+            : singleMappedTa
+              ? [singleMappedTa]
+              : [normQuery];
+
+        const matchedLang: "en" | "ta" | "both" =
+          matchedEnAny && matchedTaAny ? "both" : matchedTaAny ? "ta" : "en";
+
+        hits.push(
+          verseHit(book, c + 1, v + 1, primaryText, lang, score, uniqueMatched, matchedLang),
+        );
       }
-      if (hits.length >= limit) break;
     }
-    if (hits.length >= limit) break;
   }
 
-  hits.sort((a, b) => b.score - a.score);
-  return hits.slice(0, limit);
+  hits.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.book !== b.book) return a.book - b.book;
+    if (a.chapter !== b.chapter) return a.chapter - b.chapter;
+    return a.verse - b.verse;
+  });
+
+  const end = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return {
+    hits: hits.slice(0, limit),
+    totalMatches: hits.length,
+    otCount,
+    ntCount,
+    searchMs: Math.max(0, end - start),
+  };
 }

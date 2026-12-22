@@ -238,6 +238,30 @@ export type RemoteCommandAction =
       action: "REQUEST_MEDIA_THUMBS";
     }
   | {
+      action: "RECALL_PREV";
+    }
+  | {
+      action: "RUNSHEET_STEP";
+      delta: 1 | -1;
+    }
+  | {
+      action: "STAGE_ALERT";
+      message: string;
+      kind?: "info" | "warning" | "nursery";
+      clear?: boolean;
+    }
+  | {
+      action: "COUNTDOWN_CONTROL";
+      subAction: "START" | "PAUSE" | "RESET";
+      durationSec?: number;
+      label?: string;
+      projectToMain?: boolean;
+    }
+  | {
+      action: "SET_TRANSITION";
+      transition: "none" | "fade" | "slide" | "blur";
+    }
+  | {
       action: "SEARCH_SONGS";
       query: string;
       filter?: "all" | "recent" | "mine" | "favorites";

@@ -33,14 +33,15 @@ const TextPanel = React.lazy(() =>
 const TABS: {
   id: WorkspaceTab;
   label: string;
+  keyHint: string;
   icon: React.ComponentType<{ className?: string }>;
   focus: Exclude<FocusZone, null>;
   shortcutId: string;
 }[] = [
-  { id: "media", label: "File Manager", icon: ImageIcon, focus: "media", shortcutId: "tab.media" },
-  { id: "bible", label: "Bible", icon: BookOpen, focus: "bible", shortcutId: "tab.bible" },
-  { id: "songs", label: "Songs", icon: Music, focus: "songs", shortcutId: "tab.songs" },
-  { id: "text", label: "Text", icon: Type, focus: "text", shortcutId: "tab.text" },
+  { id: "media", label: "File Manager", keyHint: "1", icon: ImageIcon, focus: "media", shortcutId: "tab.media" },
+  { id: "bible", label: "Bible", keyHint: "2", icon: BookOpen, focus: "bible", shortcutId: "tab.bible" },
+  { id: "songs", label: "Songs", keyHint: "3", icon: Music, focus: "songs", shortcutId: "tab.songs" },
+  { id: "text", label: "Text", keyHint: "4", icon: Type, focus: "text", shortcutId: "tab.text" },
 ];
 
 function LazyKeepAlive({
@@ -225,14 +226,14 @@ function TabBarButton({
         aria-selected={isActive}
         aria-label={tab.label}
         className={cn(
-          "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition",
+          "relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150",
           isActive
-            ? "bg-background text-foreground shadow-sm"
-            : "text-muted-foreground hover:bg-background/50 hover:text-foreground",
+            ? "bg-background text-foreground shadow-sm after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary"
+            : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
         )}
       >
-        <Icon className="h-3.5 w-3.5" />
-        {tab.label}
+        <Icon className={cn("h-3.5 w-3.5 shrink-0 transition-colors duration-150", isActive && "text-primary")} />
+        <span className="whitespace-nowrap">{tab.label}</span>
       </button>
     </ShortcutTooltip>
   );

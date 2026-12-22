@@ -11,6 +11,10 @@ import { toast } from "sonner";
 import { db } from "@/db/schema";
 import { useTextItems } from "@/stores/text-items.store";
 import { useProjection } from "@/stores/projection.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
+import { logEvent } from "@/features/history/session-history.repo";
+import { useSessionHistory } from "@/features/history/session-history.store";
 import { projectionEngine } from "@/projection/engine";
 import { projectionEvents } from "@/projection/event-bus";
 import { projectionHistory } from "@/projection/history";
@@ -1640,6 +1644,69 @@ function createHostChannel(
               break;
             }
 
+            case "RECALL_PREV": {
+              const history = useLiveExtras.getState().recallHistory;
+              const prev = history[1] ?? history[0];
+              if (prev) {
+                useProjection.getState().send({ type: "LOAD_TEXT", overlay: prev.overlay });
+                const sid = useSessionHistory.getState().activeSessionId;
+                if (sid) void logEvent(sid, "TEXT_PROJECTED", `Remote Recall: ${prev.label}`, { module: "remote" });
+              }
+              break;
+            }
+            case "RUNSHEET_STEP": {
+              const rs = useRunSheet.getState();
+              if (rs.items.length === 0) break;
+              const nextIdx = Math.max(0, Math.min(rs.items.length - 1, rs.currentIndex + command.delta));
+              const item = rs.items[nextIdx];
+              if (!item) break;
+              rs.setCurrentIndex(nextIdx);
+              if (item.kind === "bible" && item.payload.book != null && item.payload.chapter != null && item.payload.verse != null) {
+                void projectVerseAt({ book: item.payload.book, chapter: item.payload.chapter, verse: item.payload.verse });
+              } else if (item.kind === "song" && item.payload.songId != null) {
+                const song = getSongs()?.find((s) => s.id === item.payload.songId);
+                if (song) {
+                  const si = item.payload.slideIndex ?? 0;
+                  projectSongSlide({ songId: song.id, slideIndex: si, totalSlides: song.slides.length || 1, title: song.title, text: song.slides[si] ?? song.content });
+                }
+              } else if (item.kind === "countdown") {
+                useLiveExtras.getState().startCountdown(item.payload.durationSec ?? 300, item.title || "Service starts in", true);
+              } else if (item.kind === "media" && item.payload.mediaId) {
+                useProjection.getState().send({ type: "LOAD", mediaId: item.payload.mediaId });
+              } else {
+                projectTextSlide({ title: item.title, text: item.payload.text || item.title, slideIndex: 0, totalSlides: 1, itemId: item.id });
+              }
+              const sid = useSessionHistory.getState().activeSessionId;
+              if (sid) void logEvent(sid, "PLAYLIST_ADVANCED", `Run Sheet: ${item.title}`, { module: "runsheet" });
+              break;
+            }
+            case "STAGE_ALERT": {
+              if (command.clear) {
+                useLiveExtras.getState().clearStageAlert();
+              } else if (command.message?.trim()) {
+                useLiveExtras.getState().setStageAlert(command.message, command.kind ?? "info");
+                const sid = useSessionHistory.getState().activeSessionId;
+                if (sid) void logEvent(sid, "ANNOUNCEMENT_PROJECTED", `Stage Alert: ${command.message}`, { module: "stage" });
+              }
+              break;
+            }
+            case "COUNTDOWN_CONTROL": {
+              const ex = useLiveExtras.getState();
+              if (command.subAction === "START") {
+                ex.startCountdown(command.durationSec ?? 300, command.label, command.projectToMain);
+                const sid = useSessionHistory.getState().activeSessionId;
+                if (sid) void logEvent(sid, "ANNOUNCEMENT_PROJECTED", `Countdown started (${Math.round((command.durationSec ?? 300) / 60)}m)`, { module: "stage" });
+              } else if (command.subAction === "PAUSE") {
+                ex.pauseCountdown();
+              } else if (command.subAction === "RESET") {
+                ex.resetCountdown();
+              }
+              break;
+            }
+            case "SET_TRANSITION": {
+              useLiveExtras.getState().setTransition(command.transition);
+              break;
+            }
             case "PROJECT_TEXT": {
               const content = projectTextSlide(command.input);
               triggerHostLiveBroadcast();

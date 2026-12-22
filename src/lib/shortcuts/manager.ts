@@ -130,16 +130,66 @@ function canonicalCombo(combo: string): string {
   return mods.join("+");
 }
 
+function codeToBaseKey(code: string): string | null {
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  switch (code) {
+    case "Comma":
+      return ",";
+    case "Period":
+      return ".";
+    case "Minus":
+      return "-";
+    case "Equal":
+      return "=";
+    case "Slash":
+      return "/";
+    case "BracketRight":
+      return "]";
+    case "BracketLeft":
+      return "[";
+    case "Space":
+      return " ";
+    default:
+      return null;
+  }
+}
+
 function eventMatches(e: KeyboardEvent, c: ParsedCombo): boolean {
-  if (normaliseKey(e.key) !== c.key) return false;
+  const eventKey = normaliseKey(e.key);
+  let keyMatches = eventKey === c.key;
+
+  // Fallback to physical key code when Alt/Ctrl/IME/macOS Option transforms e.key
+  // (e.g. Tamil IME or Option+letter dead keys on macOS).
+  if (!keyMatches && e.code) {
+    const codeKey = codeToBaseKey(e.code);
+    if (codeKey === c.key) {
+      // Only fall back for plain single alphanumeric keys or modified combos
+      if (c.alt || c.ctrl || c.meta || c.mod || /^[a-z0-9]$/.test(c.key)) {
+        keyMatches = true;
+      }
+    }
+  }
+  if (!keyMatches) return false;
+
   if (c.alt !== e.altKey) return false;
-  if (c.shift !== e.shiftKey) return false;
   if (c.mod) {
     if (!(e.ctrlKey || e.metaKey)) return false;
   } else {
     if (c.ctrl !== e.ctrlKey) return false;
     if (c.meta !== e.metaKey) return false;
   }
+
+  // Allow shifted punctuation symbols like "?" (Shift+/), "!", "+", etc. when
+  // the combo names the resulting symbol directly without an explicit "Shift+".
+  const isShiftedSymbolMatch =
+    !c.shift &&
+    e.shiftKey &&
+    c.key.length === 1 &&
+    !/^[a-z0-9 ]$/i.test(c.key) &&
+    eventKey === c.key;
+  if (!isShiftedSymbolMatch && c.shift !== e.shiftKey) return false;
+
   return true;
 }
 
@@ -316,6 +366,7 @@ class ShortcutManagerImpl {
   // ── Key dispatch ─────────────────────────────────────────────────────────────
 
   private onKey = (e: KeyboardEvent): void => {
+    if (e.isComposing) return;
     const typing = isTypingTarget(e.target);
     const ordered = this.list().sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
     for (const def of ordered) {

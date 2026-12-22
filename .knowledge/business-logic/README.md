@@ -19,15 +19,19 @@ const BOUNDARY_RE = /[\s.,;:!?()[\]{}"'\u0964\u0965/\\-]/;
 ## 2. Scripture Reference Parser & Search
 
 Located in:
-* `src/lib/bible/search.ts`: Reference parser and full-text search.
+* `src/lib/bible/search.ts`: Reference parser and full-corpus (all 31,102 verses) cross-language search engine.
+* `src/lib/bible/tanglish-map.ts`: Phonetic Tanglish/English→Tamil dictionary (`TANGLISH_MAP`) and NFC normalization helper (adapted from `Bible_my_gift`).
 * `src/lib/bible/books.ts`: 66 books with English and Tamil aliases.
 
-### Parsing Supported Formats:
-* **Standard Reference**: `John 3:16`, `யோவான் 3:16`
-* **Abbreviated Reference**: `Jn 3:16`, `யோவா 3:16`, `Gen 1:1`, `ஆதி 1:1`
-* **Verse Ranges**: `Psalm 23:1-6`, `சங்கீதம் 23:1-6`
-* **Whole Chapter**: `Psalm 23`, `சங்கீதம் 23`
-* **Free-Text Search**: Full-text searching across all 31,102 verses in either Tamil or English with keyword highlighting.
+### Parsing & Search Invariants:
+* **Standard / Abbreviated / Tanglish Reference**: `John 3:16`, `யோவான் 3:16`, `Jn 3:16`, `aathi 1:1`, `sangitham 23`, `yovan 3 16`, `Psalm 23:1-6`.
+* **Smart Auto-Detect & Web Worker (`bible-search.worker.ts`)**:
+  * In Reference mode, automatically falls back to `fullTextSearchWithMeta()` via Web Worker when `parseReference()` returns no match.
+  * Scans **all 31,102 verses** (OT/NT/Book Range filters supported), reports `totalMatches`, `otCount`, `ntCount`, and `matchedLang` (`en`/`ta`/`both`).
+  * Separate per-language caches (`enLowerCache`, `taNfcCache`) to prevent cross-language cache poisoning.
+  * Live **Suggestions & Search History** popover (`BibleSuggestionsDropdown.tsx` + `suggestions.ts` + `useBibleSearchQueue`): shows Tanglish→Tamil hints (`anbu → அன்பு`), book matches, frequency-sorted Bible words, and MRU search history with `×` delete.
+  * **Distinct Highlighting**: Amber `<mark>` for English matches, sky-blue `<mark>` for Tamil matches, plus `EN match`/`TA match` badge on opposite-language hits.
+  * **Extended Bible UX**: Chapter quick-jump strip (`← Ch` / `Ch →` + verse pills), `Shift+Click` / `Shift+↓` multi-select combined projection, live service Verse Queue (`useBibleSearchQueue`), curated cross-reference chips (`cross-refs.ts`), Voice-to-Verse search (`useVoiceSearch.ts`, `en-IN` / `ta-IN`).
 
 ---
 

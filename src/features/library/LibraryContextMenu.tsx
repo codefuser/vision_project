@@ -16,6 +16,7 @@ import {
   FolderOpen,
   ExternalLink,
   FolderInput,
+  ListPlus,
 } from "lucide-react";
 import type { LibraryItem } from "./types";
 
@@ -38,6 +39,7 @@ interface LibraryContextMenuProps {
   onToggleFavorite: (item: LibraryItem) => void;
   onShowProperties: (item: LibraryItem) => void;
   onShowInFolder?: (item: LibraryItem) => void;
+  onAddToRunSheet?: (item: LibraryItem) => void;
   onNewFolder?: () => void;
   onRefresh?: () => void;
   onSelectAll?: () => void;
@@ -62,6 +64,7 @@ export function LibraryContextMenu({
   onToggleFavorite,
   onShowProperties,
   onShowInFolder,
+  onAddToRunSheet,
   onNewFolder,
   onRefresh,
   onSelectAll,
@@ -306,6 +309,19 @@ export function LibraryContextMenu({
         <Eye className="h-3.5 w-3.5" />
         <span>Preview</span>
       </button>
+
+      {onAddToRunSheet && targetItem.mediaRecord && (
+        <button
+          onClick={() => {
+            onAddToRunSheet(targetItem);
+            onClose();
+          }}
+          className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 hover:bg-accent"
+        >
+          <ListPlus className="h-3.5 w-3.5 text-primary" />
+          <span>Add to Run Sheet</span>
+        </button>
+      )}
 
       <div className="my-1 h-px bg-border/60" />
 

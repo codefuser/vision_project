@@ -223,7 +223,7 @@ function PlaylistCard({
   }, [allItems]);
 
   return (
-    <div className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md">
+    <div className="vp-cv-auto group flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-colors duration-150 hover:border-primary/40">
       {/* Thumbnail mosaic */}
       <button
         onClick={onPreview}
@@ -238,10 +238,10 @@ function PlaylistCard({
           <ThumbMosaic items={thumbs} />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
-        <div className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
           <Eye className="h-3 w-3" /> Preview
         </div>
-        <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
+        <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white">
           <ListVideo className="h-3 w-3" />
           {playlist.items.length}
         </div>

@@ -98,24 +98,25 @@
 }
 
 .dark {
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
+  /* Deeper low-glare sanctuary booth dark palette */
+  --background: oklch(0.115 0.025 264);
+  --foreground: oklch(0.975 0.005 247.858);
+  --card: oklch(0.155 0.028 263);
+  --card-foreground: oklch(0.975 0.005 247.858);
+  --popover: oklch(0.165 0.03 263);
+  --popover-foreground: oklch(0.975 0.005 247.858);
   --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
+  --primary-foreground: oklch(0.16 0.03 265);
+  --secondary: oklch(0.22 0.03 260);
+  --secondary-foreground: oklch(0.975 0.005 247.858);
+  --muted: oklch(0.21 0.028 260);
+  --muted-foreground: oklch(0.71 0.035 257);
+  --accent: oklch(0.235 0.032 260);
+  --accent-foreground: oklch(0.975 0.005 247.858);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
   --ring: oklch(0.551 0.027 264.364);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
@@ -524,3 +525,72 @@
 .error-fade-in {
   animation: error-fade-in 0.3s ease-out both;
 }
+
+/* ── Smooth Projector & Lower-Third Slide Transitions ── */
+@keyframes vp-slide-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes vp-slide-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes vp-slide-blur {
+  from { opacity: 0; filter: blur(10px); transform: scale(1.02); }
+  to { opacity: 1; filter: blur(0); transform: scale(1); }
+}
+.vp-slide-fade {
+  animation: vp-slide-fade 0.32s ease-out both;
+}
+.vp-slide-up {
+  animation: vp-slide-up 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.vp-slide-blur {
+  animation: vp-slide-blur 0.4s ease-out both;
+}
+
+/* ── Custom Church UI Accent Themes ── */
+html[data-accent="blue"] {
+  --primary: oklch(0.62 0.2 255);
+  --primary-foreground: oklch(0.985 0.002 247);
+  --ring: oklch(0.62 0.2 255);
+}
+html[data-accent="indigo"] {
+  --primary: oklch(0.58 0.21 278);
+  --primary-foreground: oklch(0.985 0.002 247);
+  --ring: oklch(0.58 0.21 278);
+}
+html[data-accent="emerald"] {
+  --primary: oklch(0.62 0.17 162);
+  --primary-foreground: oklch(0.14 0.02 162);
+  --ring: oklch(0.62 0.17 162);
+}
+html[data-accent="amber"] {
+  --primary: oklch(0.76 0.16 75);
+  --primary-foreground: oklch(0.16 0.03 75);
+  --ring: oklch(0.76 0.16 75);
+}
+html[data-accent="rose"] {
+  --primary: oklch(0.64 0.22 15);
+  --primary-foreground: oklch(0.985 0.002 247);
+  --ring: oklch(0.64 0.22 15);
+}
+
+/* ── Compact Laptop Density Mode (great for 1366×768 church laptops) ── */
+html[data-density="compact"] {
+  font-size: 14px;
+}
+html[data-density="compact"] .p-3 {
+  padding: 0.5rem;
+}
+html[data-density="compact"] .gap-3 {
+  gap: 0.5rem;
+}
+
+/* ── Off-screen rendering optimization for long Settings / History / Playlist lists ── */
+.vp-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
+
