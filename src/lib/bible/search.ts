@@ -14,6 +14,24 @@ export interface VerseHit {
   score: number;
   /** Tokens that matched (for in-card highlighting). */
   matched?: string[];
+  /** Which language dataset triggered the match. */
+  matchedLang?: "en" | "ta" | "both";
+}
+
+export interface BibleSearchOptions {
+  testament?: "OT" | "NT";
+  /** 0-based inclusive book index. */
+  fromBook?: number;
+  /** 0-based inclusive book index. */
+  toBook?: number;
+}
+
+export interface BibleSearchResponse {
+  hits: VerseHit[];
+  totalMatches: number;
+  otCount: number;
+  ntCount: number;
+  searchMs: number;
 }
 
 export interface ParsedRef {
@@ -237,6 +255,7 @@ function verseHit(
   lang: BibleLang,
   score: number,
   matched?: string[],
+  matchedLang?: "en" | "ta" | "both",
 ): VerseHit {
   return {
     book: book.index,
@@ -247,6 +266,7 @@ function verseHit(
     text,
     score,
     matched,
+    matchedLang,
   };
 }
 
@@ -282,9 +302,25 @@ export function fullTextSearch(
   limit = 120,
   dataOther?: BibleData | null,
   langOther?: BibleLang | null,
+  options?: BibleSearchOptions,
 ): VerseHit[] {
+  return fullTextSearchWithMeta(query, data, lang, limit, dataOther, langOther, options).hits;
+}
+
+export function fullTextSearchWithMeta(
+  query: string,
+  data: BibleData,
+  lang: BibleLang,
+  limit = 200,
+  dataOther?: BibleData | null,
+  langOther?: BibleLang | null,
+  options?: BibleSearchOptions,
+): BibleSearchResponse {
+  const start = typeof performance !== "undefined" ? performance.now() : Date.now();
   const normQuery = normalizeUnicodeNFC(query);
-  if (!normQuery) return [];
+  if (!normQuery) {
+    return { hits: [], totalMatches: 0, otCount: 0, ntCount: 0, searchMs: 0 };
+  }
   const qLower = normQuery.toLowerCase();
   const isTamilQuery = /[\u0B80-\u0BFF]/.test(normQuery);
 
@@ -302,11 +338,21 @@ export function fullTextSearch(
   const taData = lang === "ta" ? data : langOther === "ta" ? dataOther : null;
   const enData = lang === "en" ? data : langOther === "en" ? dataOther : null;
 
+  const testamentFilter = options?.testament;
+  const fromBook = options?.fromBook;
+  const toBook = options?.toBook;
+
   const hits: VerseHit[] = [];
+  let otCount = 0;
+  let ntCount = 0;
 
   for (let b = 0; b < data.length; b++) {
     const book = BIBLE_BOOKS[b];
     if (!book) continue;
+    if (testamentFilter && book.testament !== testamentFilter) continue;
+    if (fromBook != null && b < fromBook) continue;
+    if (toBook != null && b > toBook) continue;
+
     const chapters = data[b];
     if (!chapters) continue;
 
@@ -332,6 +378,8 @@ export function fullTextSearch(
         // Tier 2: Multi-word token matching (each token matches Tamil, English, or Tanglish map)
         let exactCount = 0;
         let mappedCount = 0;
+        let matchedEnAny = directEnPhrase;
+        let matchedTaAny = directTaPhrase || directSingleTanglish;
         let allTokensMatched = true;
         const matched: string[] = [];
 
@@ -343,12 +391,22 @@ export function fullTextSearch(
 
           if (hitTaDirect || hitEnDirect) {
             exactCount++;
-            if (hitTaDirect) matched.push(nfcTok);
-            if (hitEnDirect) matched.push(tok);
-            if (hitTaMapped && mappedTa) matched.push(mappedTa);
+            if (hitTaDirect) {
+              matched.push(nfcTok);
+              matchedTaAny = true;
+            }
+            if (hitEnDirect) {
+              matched.push(tok);
+              matchedEnAny = true;
+            }
+            if (hitTaMapped && mappedTa) {
+              matched.push(mappedTa);
+              matchedTaAny = true;
+            }
           } else if (hitTaMapped && mappedTa) {
             mappedCount++;
             matched.push(mappedTa);
+            matchedTaAny = true;
           } else {
             allTokensMatched = false;
             break;
@@ -358,6 +416,9 @@ export function fullTextSearch(
         if (!directTaPhrase && !directEnPhrase && !directSingleTanglish && !allTokensMatched) {
           continue;
         }
+
+        if (book.testament === "OT") otCount++;
+        else ntCount++;
 
         // Scoring: rank across ENTIRE Bible (Genesis -> Revelation)
         let score = exactCount * 60 + mappedCount * 50;
@@ -386,7 +447,12 @@ export function fullTextSearch(
               ? [singleMappedTa]
               : [normQuery];
 
-        hits.push(verseHit(book, c + 1, v + 1, primaryText, lang, score, uniqueMatched));
+        const matchedLang: "en" | "ta" | "both" =
+          matchedEnAny && matchedTaAny ? "both" : matchedTaAny ? "ta" : "en";
+
+        hits.push(
+          verseHit(book, c + 1, v + 1, primaryText, lang, score, uniqueMatched, matchedLang),
+        );
       }
     }
   }
@@ -398,5 +464,12 @@ export function fullTextSearch(
     return a.verse - b.verse;
   });
 
-  return hits.slice(0, limit);
+  const end = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return {
+    hits: hits.slice(0, limit),
+    totalMatches: hits.length,
+    otCount,
+    ntCount,
+    searchMs: Math.max(0, end - start),
+  };
 }

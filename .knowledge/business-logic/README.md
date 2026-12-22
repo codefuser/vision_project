@@ -25,11 +25,13 @@ Located in:
 
 ### Parsing & Search Invariants:
 * **Standard / Abbreviated / Tanglish Reference**: `John 3:16`, `யோவான் 3:16`, `Jn 3:16`, `aathi 1:1`, `sangitham 23`, `yovan 3 16`, `Psalm 23:1-6`.
-* **Full-Text Search (`fullTextSearch`)**:
-  * Scans **all 31,102 verses** (no early stop at `limit`) and ranks across the entire Bible before slicing.
+* **Smart Auto-Detect & Web Worker (`bible-search.worker.ts`)**:
+  * In Reference mode, automatically falls back to `fullTextSearchWithMeta()` via Web Worker when `parseReference()` returns no match.
+  * Scans **all 31,102 verses** (OT/NT/Book Range filters supported), reports `totalMatches`, `otCount`, `ntCount`, and `matchedLang` (`en`/`ta`/`both`).
   * Separate per-language caches (`enLowerCache`, `taNfcCache`) to prevent cross-language cache poisoning.
-  * Supports direct Tamil NFC phrase, direct English phrase, single Tanglish/English keyword → Tamil (`TANGLISH_MAP`), and multi-word cross-language token matching.
-  * In `searchMode === "verse"`, `BiblePanel` calls `fullTextSearch()` directly (so words like `job`, `ruth`, `acts` aren't hijacked by `parseReference`) and highlights matched terms with `<mark>`.
+  * Live **Suggestions & Search History** popover (`BibleSuggestionsDropdown.tsx` + `suggestions.ts` + `useBibleSearchQueue`): shows Tanglish→Tamil hints (`anbu → அன்பு`), book matches, frequency-sorted Bible words, and MRU search history with `×` delete.
+  * **Distinct Highlighting**: Amber `<mark>` for English matches, sky-blue `<mark>` for Tamil matches, plus `EN match`/`TA match` badge on opposite-language hits.
+  * **Extended Bible UX**: Chapter quick-jump strip (`← Ch` / `Ch →` + verse pills), `Shift+Click` / `Shift+↓` multi-select combined projection, live service Verse Queue (`useBibleSearchQueue`), curated cross-reference chips (`cross-refs.ts`), Voice-to-Verse search (`useVoiceSearch.ts`, `en-IN` / `ta-IN`).
 
 ---
 

@@ -237,6 +237,62 @@
       "summary": "Comprehensive Tanglish/English-to-Tamil phonetic dictionary and NFC normalizer adapted from Bible_my_gift for Bible search."
     },
     {
+      "id": "file:lib/bible/suggestions.ts",
+      "label": "src/lib/bible/suggestions.ts",
+      "type": "search_engine",
+      "path": "src/lib/bible/suggestions.ts",
+      "summary": "Idle-indexed frequency-sorted prefix autocomplete combining Tanglish→Tamil dictionary hits, book matches, and Bible word suggestions."
+    },
+    {
+      "id": "file:lib/bible/cross-refs.ts",
+      "label": "src/lib/bible/cross-refs.ts",
+      "type": "dataset",
+      "path": "src/lib/bible/cross-refs.ts",
+      "summary": "Curated cross-reference mapping for key church scriptures displayed as clickable jump chips under active Bible verses."
+    },
+    {
+      "id": "file:lib/bible/bible-search.worker.ts",
+      "label": "src/lib/bible/bible-search.worker.ts",
+      "type": "web_worker",
+      "path": "src/lib/bible/bible-search.worker.ts",
+      "summary": "Dedicated Web Worker running fullTextSearchWithMeta across all 31,102 verses off the main thread."
+    },
+    {
+      "id": "file:stores/bible-search-queue.store.ts",
+      "label": "src/stores/bible-search-queue.store.ts",
+      "type": "store",
+      "path": "src/stores/bible-search-queue.store.ts",
+      "summary": "Persisted Zustand store (vision-bible-search-queue) for Bible search history (MRU) and live service verse queue (distinct from existing bible-queue.store.ts)."
+    },
+    {
+      "id": "file:features/bible/BibleSuggestionsDropdown.tsx",
+      "label": "src/features/bible/BibleSuggestionsDropdown.tsx",
+      "type": "component",
+      "path": "src/features/bible/BibleSuggestionsDropdown.tsx",
+      "summary": "Floating autocomplete & search history popover with keyboard nav, Tanglish→Tamil arrows, book hints, and delete history actions."
+    },
+    {
+      "id": "file:features/bible/BookRangeFilter.tsx",
+      "label": "src/features/bible/BookRangeFilter.tsx",
+      "type": "component",
+      "path": "src/features/bible/BookRangeFilter.tsx",
+      "summary": "Custom From/To book range picker with Tanglish search and quick presets (Gospels, Psalms, Letters, OT, NT)."
+    },
+    {
+      "id": "file:features/bible/BibleQueueView.tsx",
+      "label": "src/features/bible/BibleQueueView.tsx",
+      "type": "component",
+      "path": "src/features/bible/BibleQueueView.tsx",
+      "summary": "Service verse queue view with reorder, remove, clear, and one-click projection."
+    },
+    {
+      "id": "file:features/bible/useVoiceSearch.ts",
+      "label": "src/features/bible/useVoiceSearch.ts",
+      "type": "hook",
+      "path": "src/features/bible/useVoiceSearch.ts",
+      "summary": "Web Speech API hook supporting en-IN and ta-IN voice-to-verse search."
+    },
+    {
       "id": "file:lib/bible/books.ts",
       "label": "src/lib/bible/books.ts",
       "type": "dataset",
@@ -451,8 +507,17 @@
     "byTask": {
       "bible_search_and_projection": [
         "src/features/bible/BiblePanel.tsx",
+        "src/features/bible/BibleSuggestionsDropdown.tsx",
+        "src/features/bible/BookRangeFilter.tsx",
+        "src/features/bible/BibleQueueView.tsx",
+        "src/features/bible/useVoiceSearch.ts",
         "src/lib/bible/search.ts",
         "src/lib/bible/tanglish-map.ts",
+        "src/lib/bible/suggestions.ts",
+        "src/lib/bible/cross-refs.ts",
+        "src/lib/bible/bible-search.worker.ts",
+        "src/lib/bible/use-bible-search-worker.ts",
+        "src/stores/bible-search-queue.store.ts",
         "src/lib/bible/loader.ts",
         "src/lib/bible/books.ts",
         "src/projection/adapters/bible.adapter.ts",
