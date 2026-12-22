@@ -284,3 +284,19 @@ CREATE POLICY "Public songs insert" ON public.songs
 DROP POLICY IF EXISTS "Public songs update" ON public.songs;
 CREATE POLICY "Public songs update" ON public.songs
   FOR UPDATE USING (true) WITH CHECK (true);
+
+-- ==============================================================================
+-- 9. Team Cloud Sync Snapshots (Favorites, Song Notes, Run Sheets, Preferences)
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.church_sync_snapshots (
+  church_id TEXT PRIMARY KEY,
+  snapshot JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.church_sync_snapshots ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow authenticated church sync" ON public.church_sync_snapshots;
+CREATE POLICY "Allow authenticated church sync" ON public.church_sync_snapshots
+  FOR ALL USING (auth.role() = 'authenticated')
+  WITH CHECK (auth.role() = 'authenticated');

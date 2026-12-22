@@ -433,6 +433,13 @@
       "summary": "Reusable debounced localStorage StateStorage adapter used by workspace and live-extras Zustand persist stores."
     },
     {
+      "id": "file:features/bible/VerseCard.tsx",
+      "label": "src/features/bible/VerseCard.tsx",
+      "type": "component",
+      "path": "src/features/bible/VerseCard.tsx",
+      "summary": "Memoized Bible verse card component with distinct bilingual <mark> highlighting, opposite-language badge, favorite, and Queue/Run Sheet toggle."
+    },
+    {
       "id": "file:lib/bible/books.ts",
       "label": "src/lib/bible/books.ts",
       "type": "dataset",

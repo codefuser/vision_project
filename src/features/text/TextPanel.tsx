@@ -80,10 +80,25 @@ function formatAgo(ts: number): string {
 }
 
 const STARTER_SAMPLES = [
-  { title: "Welcome", content: "Welcome to our service\n\nMay God bless you abundantly" },
+  {
+    title: "Welcome",
+    content: "Welcome to our Sunday Worship Service\n\nகர்த்தருடைய நாமத்திற்கு ஸ்தோத்திரம்!\nஉங்களை அன்புடன் வரவேற்கிறோம்",
+  },
+  {
+    title: "Offering",
+    content: "Tithes & Offerings\n\nஉற்சாகமாய் கொடுக்கிறவனிடத்தில் தேவன் பிரியமாயிருக்கிறார்\n2 Corinthians 9:7",
+  },
+  {
+    title: "Communion",
+    content: "Holy Communion\n\nஎன்னை நினைவுகூரும்படி இதைச் செய்யுங்கள்\n1 Corinthians 11:24",
+  },
   {
     title: "Prayer Points",
     content: "Pray for the sick\n\nPray for the nation\n\nPray for revival",
+  },
+  {
+    title: "Birthday Wishes",
+    content: "Happy Birthday!\n\nகர்த்தர் உங்களை ஆசீர்வதித்து காப்பாராக\nNumbers 6:24",
   },
 ];
 
