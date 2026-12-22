@@ -21,7 +21,7 @@ import {
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { useSettings } from "@/stores/settings.store";
 import { useProjection } from "@/stores/projection.store";
-import { initLiveExtrasChannel } from "@/stores/live-extras.store";
+import { initLiveExtrasChannel, useLiveExtras } from "@/stores/live-extras.store";
 import { projectionEngine } from "@/projection";
 import { GlobalFavoritesPopover } from "@/components/GlobalFavoritesPopover";
 import { AppStartupProvider } from "@/components/AppStartupProvider";
@@ -82,9 +82,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useHostLiveQr();
   const isLiveQrActive = Boolean(liveQrSession && !isLiveQrExpired);
   const isInitialized = useAuthStore((s) => s.isInitialized);
+  const uiAccent = useLiveExtras((s) => s.uiAccent);
+  const uiDensity = useLiveExtras((s) => s.uiDensity);
   const user = useAuthStore((s) => s.user);
   const profile = useAuthStore((s) => s.profile);
   const isAuth = Boolean(user || profile?.church_name);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (uiAccent === "default") document.documentElement.removeAttribute("data-accent");
+    else document.documentElement.setAttribute("data-accent", uiAccent);
+  }, [uiAccent]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.setAttribute("data-density", uiDensity);
+  }, [uiDensity]);
 
   useEffect(() => {
     init();
@@ -391,7 +404,7 @@ const NavItem = memo(({
         className={cn(
           "relative flex h-9 cursor-pointer items-center gap-3 overflow-hidden rounded-md px-2.5 text-sm transition-colors duration-150",
           active
-            ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+            ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r-full before:bg-primary"
             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
         )}
       >

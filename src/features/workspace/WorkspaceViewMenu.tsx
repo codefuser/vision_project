@@ -8,7 +8,17 @@ import {
   Type as TypeIcon,
 } from "lucide-react";
 import { useWorkspace, type PanelVisibility } from "./workspace.store";
+import { useLiveExtras, type UiAccent } from "@/stores/live-extras.store";
 import { cn } from "@/lib/utils";
+
+const ACCENTS: { id: UiAccent; label: string; swatch: string }[] = [
+  { id: "default", label: "Default", swatch: "bg-slate-200 border-slate-400" },
+  { id: "blue", label: "Blue", swatch: "bg-blue-500 border-blue-400" },
+  { id: "indigo", label: "Indigo", swatch: "bg-indigo-500 border-indigo-400" },
+  { id: "emerald", label: "Emerald", swatch: "bg-emerald-500 border-emerald-400" },
+  { id: "amber", label: "Gold", swatch: "bg-amber-400 border-amber-300" },
+  { id: "rose", label: "Rose", swatch: "bg-rose-500 border-rose-400" },
+];
 
 const VIEW_ITEMS: {
   key: keyof PanelVisibility;
@@ -43,6 +53,10 @@ const VIEW_ITEMS: {
 export function WorkspaceViewMenu() {
   const visible = useWorkspace((s) => s.visible);
   const togglePanel = useWorkspace((s) => s.togglePanel);
+  const uiAccent = useLiveExtras((s) => s.uiAccent);
+  const setUiAccent = useLiveExtras((s) => s.setUiAccent);
+  const uiDensity = useLiveExtras((s) => s.uiDensity);
+  const setUiDensity = useLiveExtras((s) => s.setUiDensity);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -170,6 +184,54 @@ export function WorkspaceViewMenu() {
                   </button>
                 );
               })}
+            </div>
+
+            <div className="my-1.5 border-t border-border/60" />
+
+            {/* Accent Color Swatches */}
+            <div className="px-2 py-1">
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                Accent Color
+              </div>
+              <div className="flex items-center gap-1.5">
+                {ACCENTS.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    title={a.label}
+                    onClick={() => setUiAccent(a.id)}
+                    className={cn(
+                      "h-5 w-5 cursor-pointer rounded-full border transition hover:scale-110",
+                      a.swatch,
+                      uiAccent === a.id && "ring-2 ring-primary ring-offset-2 ring-offset-popover",
+                    )}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Density Toggle */}
+            <div className="px-2 pt-1.5 pb-1">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                Density
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {(["comfortable", "compact"] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setUiDensity(d)}
+                    className={cn(
+                      "cursor-pointer rounded border px-2 py-1 text-[10px] font-medium capitalize transition",
+                      uiDensity === d
+                        ? "border-primary bg-primary/15 text-primary font-semibold"
+                        : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                    )}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>

@@ -88,8 +88,8 @@ export function TemplatesStrip() {
         </span>
       </button>
       {open && (
-        <div className="space-y-1.5 px-3 pb-2.5 pt-1">
-          <div className="flex gap-2 overflow-x-auto">
+        <div className="px-3 pb-1.5 pt-1">
+          <div className="flex gap-2 overflow-x-auto pb-0.5">
             {quick.map((t) => {
               const isActive = active === t.id;
               const bgStyle: React.CSSProperties = {
@@ -133,21 +133,6 @@ export function TemplatesStrip() {
                 </button>
               );
             })}
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setGalleryOpen(true)}
-              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2 py-1.5 text-[11px] font-medium text-primary hover:bg-primary/15"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" /> Browse All Themes
-            </button>
-            <button
-              onClick={onSaveQuick}
-              title="Save current style as a custom template"
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-[11px] hover:bg-accent"
-            >
-              <Save className="h-3.5 w-3.5" /> Save
-            </button>
           </div>
         </div>
       )}

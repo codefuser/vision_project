@@ -33,14 +33,15 @@ const TextPanel = React.lazy(() =>
 const TABS: {
   id: WorkspaceTab;
   label: string;
+  keyHint: string;
   icon: React.ComponentType<{ className?: string }>;
   focus: Exclude<FocusZone, null>;
   shortcutId: string;
 }[] = [
-  { id: "media", label: "File Manager", icon: ImageIcon, focus: "media", shortcutId: "tab.media" },
-  { id: "bible", label: "Bible", icon: BookOpen, focus: "bible", shortcutId: "tab.bible" },
-  { id: "songs", label: "Songs", icon: Music, focus: "songs", shortcutId: "tab.songs" },
-  { id: "text", label: "Text", icon: Type, focus: "text", shortcutId: "tab.text" },
+  { id: "media", label: "File Manager", keyHint: "1", icon: ImageIcon, focus: "media", shortcutId: "tab.media" },
+  { id: "bible", label: "Bible", keyHint: "2", icon: BookOpen, focus: "bible", shortcutId: "tab.bible" },
+  { id: "songs", label: "Songs", keyHint: "3", icon: Music, focus: "songs", shortcutId: "tab.songs" },
+  { id: "text", label: "Text", keyHint: "4", icon: Type, focus: "text", shortcutId: "tab.text" },
 ];
 
 function LazyKeepAlive({
@@ -225,14 +226,17 @@ function TabBarButton({
         aria-selected={isActive}
         aria-label={tab.label}
         className={cn(
-          "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition",
+          "group relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-all",
           isActive
-            ? "bg-background text-foreground shadow-sm"
+            ? "bg-background text-foreground shadow-sm after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary"
             : "text-muted-foreground hover:bg-background/50 hover:text-foreground",
         )}
       >
-        <Icon className="h-3.5 w-3.5" />
-        {tab.label}
+        <Icon className={cn("h-3.5 w-3.5", isActive && "text-primary")} />
+        <span>{tab.label}</span>
+        <kbd className="ml-0.5 hidden rounded border border-border/60 bg-muted/60 px-1 py-px font-mono text-[9px] text-muted-foreground/70 group-hover:inline-block">
+          {tab.keyHint}
+        </kbd>
       </button>
     </ShortcutTooltip>
   );

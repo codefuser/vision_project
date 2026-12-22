@@ -278,16 +278,26 @@ export function ProjectionRenderer({
           )
         )}
 
-        {/* Layer C: Idle Standby */}
+        {/* Layer C: Broadcast-style Idle Standby */}
         {isIdle && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070b14] text-white/40">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/[0.03] border border-white/10 text-white/20 mb-3 shadow-inner">
-              <Tv className="h-8 w-8" />
+          <div
+            className="absolute inset-0 flex flex-col items-center justify-center overflow-hidden bg-[#05080f] text-white/40"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 50% 42%, rgba(56,189,248,0.08), transparent 58%), linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px)",
+              backgroundSize: "100% 100%, 36px 36px, 36px 36px",
+            }}
+          >
+            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-white/30 shadow-xl backdrop-blur-sm">
+              <Tv className="h-7 w-7" />
             </div>
-            <p className="text-sm font-semibold tracking-wider text-white/60 uppercase">
+            <p className="text-xs font-bold tracking-[0.2em] text-white/65 uppercase">
               {idleMessage}
             </p>
-            <p className="text-xs text-white/30 mt-1">Live Projection Standby</p>
+            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 text-[10px] text-white/40">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/70" />
+              Ready · 16:9 Stage
+            </div>
           </div>
         )}
 

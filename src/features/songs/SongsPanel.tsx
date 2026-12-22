@@ -988,13 +988,13 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                   onProject(i);
                 }}
                 className={cn(
-                  "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border-2 bg-card/80 transition-all",
+                  "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border bg-card/85 transition-all",
                   "hover:-translate-y-px hover:border-primary/70 hover:shadow-md",
                   isProjected
-                    ? "border-primary ring-2 ring-primary/40"
+                    ? "border-2 border-primary ring-2 ring-primary/35 shadow-md shadow-primary/20"
                     : isActive
                       ? "border-primary/60"
-                      : "border-border",
+                      : "border-border/60",
                 )}
               >
                 <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -1013,7 +1013,7 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                   )}
                 </div>
                 {/* No line-clamp — slide must show full lyric content. */}
-                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[14px] leading-relaxed">
+                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[14.5px] leading-[1.65]">
                   {s}
                 </pre>
                 <div className="flex items-center justify-end border-t border-border/40 bg-muted/20 px-2 py-1">

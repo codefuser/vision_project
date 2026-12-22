@@ -1715,15 +1715,15 @@ const VerseCard = memo(function VerseCard({
         onProject();
       }}
       className={cn(
-        "group relative flex h-full cursor-pointer flex-col rounded-lg border-2 bg-card/80 backdrop-blur-sm transition-all",
+        "group relative flex h-full cursor-pointer flex-col rounded-lg border bg-card/85 backdrop-blur-sm transition-all",
         "hover:-translate-y-px hover:border-primary/70 hover:bg-card hover:shadow-lg hover:shadow-primary/10",
         isProjected
-          ? "border-primary ring-2 ring-primary/40 shadow-lg shadow-primary/25"
+          ? "border-2 border-primary ring-2 ring-primary/35 shadow-lg shadow-primary/20"
           : isRangeSelected
-            ? "border-sky-400 ring-2 ring-sky-400/30"
+            ? "border-2 border-sky-400 ring-2 ring-sky-400/25"
             : isActive
-              ? "border-primary/70 ring-1 ring-primary/20"
-              : "border-border",
+              ? "border-primary/65 ring-1 ring-primary/20"
+              : "border-border/60",
       )}
     >
       <div className="flex items-center gap-1.5 rounded-t-[inherit] border-b border-border/60 bg-muted/40 px-2 py-1">
@@ -1753,8 +1753,8 @@ const VerseCard = memo(function VerseCard({
         </div>
       </div>
 
-      <div className="flex-1 space-y-1.5 px-2.5 py-2">
-        <p className="whitespace-pre-wrap text-[12.5px] leading-snug text-foreground/95">
+      <div className="flex-1 space-y-1.5 px-2.5 py-2.5">
+        <p className="whitespace-pre-wrap text-[13.5px] leading-[1.6] text-foreground/95">
           <HighlightedVerseText
             text={h.text}
             terms={h.matched}
@@ -1763,7 +1763,7 @@ const VerseCard = memo(function VerseCard({
         </p>
         {pair && (
           <div className="border-t border-dashed border-border/50 pt-1.5">
-            <p className="whitespace-pre-wrap text-[12px] leading-snug text-muted-foreground">
+            <p className="whitespace-pre-wrap text-[12.5px] leading-[1.55] text-muted-foreground">
               <HighlightedVerseText
                 text={pair.text}
                 terms={h.matched}

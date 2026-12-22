@@ -40,31 +40,35 @@ export function ThemeSection() {
     <div>
       <TemplatesStrip />
 
-      {/* Theme quick actions */}
-      <div className="mt-2 grid grid-cols-2 gap-1.5">
+      {/* Single unified compact theme action row */}
+      <div className="mt-1.5 flex items-center gap-1 px-3 pb-2">
+        <button
+          onClick={() => setGalleryOpen(true)}
+          className="inline-flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 text-[10px] font-semibold text-primary transition hover:bg-primary/20"
+          title="Browse all 50+ themes"
+        >
+          <FolderOpen className="h-3 w-3" /> Browse All
+        </button>
         <button
           onClick={() => handleSaveAsTemplate()}
-          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-[10px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          className="inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-md border border-border bg-background px-2 text-[10px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          title="Save current style as theme"
         >
           <Save className="h-3 w-3" /> Save
         </button>
         <button
           onClick={handleDuplicate}
-          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-[10px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          title="Duplicate active theme"
         >
-          <Copy className="h-3 w-3" /> Duplicate
-        </button>
-        <button
-          onClick={() => setGalleryOpen(true)}
-          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-[10px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
-        >
-          <FolderOpen className="h-3 w-3" /> Browse
+          <Copy className="h-3 w-3" />
         </button>
         <button
           onClick={reset}
-          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-[10px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          title="Reset text formatting"
         >
-          <RotateCcw className="h-3 w-3" /> Reset
+          <RotateCcw className="h-3 w-3" />
         </button>
       </div>
 

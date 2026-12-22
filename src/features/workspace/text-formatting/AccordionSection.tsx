@@ -22,8 +22,8 @@ export function AccordionSection({ id, title, icon, badge, children }: Accordion
   return (
     <div
       className={cn(
-        "rounded-lg border bg-card transition-all",
-        isOpenActual ? "border-border shadow-sm" : "border-border/60",
+        "rounded-lg border bg-card/80 transition-all",
+        isOpenActual ? "border-border/80 shadow-sm" : "border-border/45",
       )}
     >
       <button
@@ -32,9 +32,9 @@ export function AccordionSection({ id, title, icon, badge, children }: Accordion
           setOpen(id, !isOpen);
         }}
         className={cn(
-          "flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left transition-colors",
+          "flex w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left transition-colors",
           "hover:bg-accent/30",
-          isOpenActual && "border-b border-border/50",
+          isOpenActual && "border-b border-border/40",
         )}
       >
         {icon && <span className="shrink-0 text-muted-foreground">{icon}</span>}
@@ -58,7 +58,7 @@ export function AccordionSection({ id, title, icon, badge, children }: Accordion
           isOpenActual ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0",
         )}
       >
-        <div className="p-3 pt-2.5">{children}</div>
+        <div className="p-2.5 pt-2">{children}</div>
       </div>
     </div>
   );

@@ -5,6 +5,8 @@ import type { TextOverlay } from "@/lib/broadcast";
 export type SlideTransitionMode = "none" | "fade" | "slide" | "blur";
 export type LowerThirdBgMode = "transparent" | "green" | "blue" | "dark";
 export type StageAlertKind = "info" | "warning" | "nursery";
+export type UiAccent = "default" | "blue" | "indigo" | "emerald" | "amber" | "rose";
+export type UiDensity = "comfortable" | "compact";
 
 export interface StageAlert {
   message: string;
@@ -40,6 +42,8 @@ interface LiveExtrasData {
   autoSplitLongVerses: boolean;
   lowerThirdBg: LowerThirdBgMode;
   recallHistory: RecallEntry[];
+  uiAccent: UiAccent;
+  uiDensity: UiDensity;
 }
 
 interface LiveExtrasStore extends LiveExtrasData {
@@ -53,6 +57,8 @@ interface LiveExtrasStore extends LiveExtrasData {
   setTransition: (t: SlideTransitionMode) => void;
   setAutoSplitLongVerses: (v: boolean) => void;
   setLowerThirdBg: (bg: LowerThirdBgMode) => void;
+  setUiAccent: (accent: UiAccent) => void;
+  setUiDensity: (density: UiDensity) => void;
   pushRecall: (overlay: TextOverlay) => void;
   clearRecall: () => void;
   _applyRemote: (patch: Partial<LiveExtrasData>) => void;
@@ -109,6 +115,8 @@ export const useLiveExtras = create<LiveExtrasStore>()(
       autoSplitLongVerses: false,
       lowerThirdBg: "transparent",
       recallHistory: [],
+      uiAccent: "default",
+      uiDensity: "comfortable",
 
       setStageAlert: (message, kind = "info") => {
         const clean = message.trim();
@@ -191,6 +199,9 @@ export const useLiveExtras = create<LiveExtrasStore>()(
         broadcastPatch({ lowerThirdBg: bg });
       },
 
+      setUiAccent: (accent) => set({ uiAccent: accent }),
+      setUiDensity: (density) => set({ uiDensity: density }),
+
       pushRecall: (overlay) => {
         if (!overlay?.text && !overlay?.textEn && !overlay?.textTa) return;
         const label =
@@ -226,6 +237,8 @@ export const useLiveExtras = create<LiveExtrasStore>()(
         autoSplitLongVerses: s.autoSplitLongVerses,
         lowerThirdBg: s.lowerThirdBg,
         recallHistory: s.recallHistory,
+        uiAccent: s.uiAccent,
+        uiDensity: s.uiDensity,
       }),
     },
   ),
