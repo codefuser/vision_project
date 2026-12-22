@@ -7,6 +7,7 @@ import {
 } from "@/lib/broadcast";
 import {
   buildPopupFeatures,
+  getCachedProjectorScreen,
   getDisplayDiagnostics,
   moveWindowToScreen,
   pickProjectorScreen,
@@ -14,8 +15,10 @@ import {
   type ScreenInfo,
 } from "@/lib/display/screen-manager";
 import { logger } from "@/lib/logger";
+import { toast } from "sonner";
 
 const PREFERRED_SCREEN_KEY = "projector.preferredScreenId";
+let closePollTimer: ReturnType<typeof setInterval> | null = null;
 
 export interface OpenProjectorResult {
   ok: boolean;
@@ -56,74 +59,107 @@ export const useProjection = create<ProjectionStore>((set, get) => ({
     set({ channel: ch });
   },
   openProjector: async (preferredScreenId?: string | null): Promise<OpenProjectorResult> => {
+    if (typeof window === "undefined") {
+      return { ok: false, window: null, screen: null, reason: "unsupported" };
+    }
+
     const existing = get().windowRef;
     if (existing && !existing.closed) {
       existing.focus();
       return { ok: true, window: existing, screen: get().lastScreen, reason: "already-open" };
     }
 
-    // 1. Request Window Management permission (must be inside the user gesture
-    //    that triggered openProjector). This populates screen details so we
-    //    can place the popup directly on the external display.
+    const explicitPreferred = typeof preferredScreenId === "string" ? preferredScreenId : null;
     const preferred =
-      preferredScreenId ??
+      explicitPreferred ??
       (typeof localStorage !== "undefined" ? localStorage.getItem(PREFERRED_SCREEN_KEY) : null);
-    let targetScreen: ScreenInfo | null = null;
-    try {
-      await requestScreenDetails();
-    } catch (e) {
-      logger.warn("requestScreenDetails threw", e);
-    }
-    const diag = await getDisplayDiagnostics();
-    logger.info("openProjector: display diagnostics", {
-      supported: diag.supported,
-      permission: diag.permission,
-      screens: diag.screenCount,
-      warnings: diag.warnings,
-    });
-    targetScreen = pickProjectorScreen(diag, preferred);
 
-    // 2. Open the popup with placement hints. Browsers without
-    //    window-management permission will ignore left/top across screens
-    //    but still honor width/height — the user can drag the window over.
-    const features = buildPopupFeatures(targetScreen);
-    const w = window.open("/project", "church-projector", features);
-    if (!w) {
+    // 1. Open the popup SYNCHRONOUSLY inside the user click gesture (zero awaits
+    //    before window.open). On hosted HTTPS origins where window-management
+    //    permission has not been granted yet, awaiting getScreenDetails() or
+    //    permissions.query() first expires transient activation and causes
+    //    browsers to silently block the popup.
+    const cachedScreen = getCachedProjectorScreen(preferred);
+    const features = buildPopupFeatures(cachedScreen);
+    const popupUrl = `${window.location.origin}/project`;
+    let w: Window | null = null;
+    try {
+      w = window.open(popupUrl, "church-projector", features);
+    } catch (e) {
+      logger.error("window.open threw for projector popup", e);
+    }
+    if (!w || w.closed) {
+      const message =
+        "Projector popup was blocked. Allow popups for this site in your browser address bar and try again.";
       logger.error("Projector popup blocked by browser");
+      toast.error(message, { duration: 6000 });
       return {
         ok: false,
         window: null,
-        screen: targetScreen,
+        screen: cachedScreen,
         reason: "popup-blocked",
-        message: "Popup blocked. Allow popups for this site and try again.",
+        message,
       };
     }
 
-    set({ windowRef: w, projectorOpen: true, lastScreen: targetScreen });
+    set({ windowRef: w, projectorOpen: true, lastScreen: cachedScreen });
     logger.info("Projector opened", {
-      screen: targetScreen?.label,
-      isPrimary: targetScreen?.isPrimary,
-      size: targetScreen ? `${targetScreen.availWidth}x${targetScreen.availHeight}` : "default",
+      screen: cachedScreen?.label ?? "default",
+      isPrimary: cachedScreen?.isPrimary,
+      size: cachedScreen ? `${cachedScreen.availWidth}x${cachedScreen.availHeight}` : "default",
     });
 
-    // 3. Belt-and-braces: re-position after a tick in case the popup landed
-    //    on the wrong monitor (some browsers ignore initial coords).
-    if (targetScreen && !targetScreen.isPrimary) {
-      setTimeout(() => moveWindowToScreen(w, targetScreen), 250);
+    // 2. Request/refresh Window Management details in the same user gesture
+    //    WITHOUT blocking popup creation, then move the popup onto any
+    //    external display once resolved.
+    let detailsPromise: Promise<unknown>;
+    try {
+      detailsPromise = requestScreenDetails();
+    } catch (e) {
+      logger.warn("requestScreenDetails threw", e);
+      detailsPromise = Promise.resolve(null);
     }
+    void detailsPromise
+      .catch((e) => {
+        logger.warn("requestScreenDetails rejected", e);
+        return null;
+      })
+      .then(async () => {
+        const diag = await getDisplayDiagnostics();
+        logger.info("openProjector: display diagnostics", {
+          supported: diag.supported,
+          permission: diag.permission,
+          screens: diag.screenCount,
+          warnings: diag.warnings,
+        });
+        const targetScreen = pickProjectorScreen(diag, preferred);
+        if (!targetScreen || w.closed) return;
+        set({ lastScreen: targetScreen });
+        if (!targetScreen.isPrimary) {
+          setTimeout(() => moveWindowToScreen(w, targetScreen), 250);
+        }
+      });
 
-    // 4. Poll for close.
-    const timer = setInterval(() => {
+    // 3. Poll for close.
+    if (closePollTimer) clearInterval(closePollTimer);
+    closePollTimer = setInterval(() => {
       if (w.closed) {
-        clearInterval(timer);
+        if (closePollTimer) {
+          clearInterval(closePollTimer);
+          closePollTimer = null;
+        }
         set({ projectorOpen: false, windowRef: null, state: null });
         logger.info("Projector window closed");
       }
     }, 500);
 
-    return { ok: true, window: w, screen: targetScreen };
+    return { ok: true, window: w, screen: cachedScreen };
   },
   closeProjector: () => {
+    if (closePollTimer) {
+      clearInterval(closePollTimer);
+      closePollTimer = null;
+    }
     get().windowRef?.close();
     set({ projectorOpen: false, windowRef: null, state: null });
   },

@@ -105,9 +105,10 @@ The application detects its execution context and isolates behavior dynamically:
 
 Implemented in `src/lib/display/screen-manager.ts` and `src/stores/projection.store.ts`:
 * Uses the modern browser **Window Management API** (`window.getScreenDetails()`).
+* **Synchronous Popup Invariant**: `openProjector()` MUST call `window.open(${origin}/project, "church-projector", ...)` synchronously inside the click gesture using `getCachedProjectorScreen()` (zero `await` before `window.open`). On hosted HTTPS origins where `window-management` permission is fresh, awaiting `getScreenDetails()` or `permissions.query()` before `window.open()` expires transient activation and triggers browser popup blockers silently.
+* **Post-Open Placement**: `requestScreenDetails()` is initiated synchronously right after `window.open()` (same gesture turn) and, once resolved, repositions the already-open popup to any external/secondary display via `moveWindowToScreen()`. If `window.open()` returns `null`/`closed`, `openProjector()` displays an actionable `toast.error` instructing the operator to allow popups.
 * **Auto-Discovery**: Automatically enumerates connected screens, distinguishes primary (laptop) screen from secondary (projector/TV) screens.
-* **Placement**: Opens the popup directly at coordinates `{ left: screen.availLeft, top: screen.availTop, width: screen.availWidth, height: screen.availHeight }`.
-* **Fallback**: Gracefully falls back to browser standard popup dimensions if screen details permission is denied or unsupported.
+* **Placement**: Opens directly at cached `{ left: screen.availLeft, top: screen.availTop, width: screen.availWidth, height: screen.availHeight }`, falling back to `popup=yes,width=1280,height=720` when not yet cached/granted.
 
 ---
 
