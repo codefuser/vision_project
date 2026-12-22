@@ -26,19 +26,18 @@
 
 | Key Combination | Action | Scope |
 | :--- | :--- | :--- |
-| `1` | Switch to Media (File Manager) tab | Global |
-| `2` | Switch to Bible Search tab | Global |
-| `3` | Switch to Songs tab | Global |
-| `4` | Switch to Text tab | Global |
-| `F1` | Open / Focus Projector Window | Global |
-| `Ctrl+K` | Open Command Palette | Global |
-| `?` | Open Keyboard Shortcuts Modal | Global |
+| `1`–`4` | Switch to Media / Bible / Songs / Text tab (does NOT focus search) | Global |
+| `Alt+1`–`Alt+4` | Switch to Media / Bible / Songs / Text tab AND focus search input (`allowInInput`) | Global |
+| `Alt+5` | Open Theme Gallery and focus search (`theme-gallery:focus-search`) | Global |
+| `Alt+7` / `Alt+8` / `Alt+9` | Navigate to History / Settings / Shortcut Center and focus search | Global |
+| `F1` / `?` | Open Keyboard Shortcuts Modal (shifted symbol match fixed in `manager.ts`) | Global |
+| `Alt+Shift+K` / `9` | Open Shortcut Center page (`/shortcuts`) | Global |
+| `Ctrl+Shift+Space` / `Alt+K` | Open Command Palette | Global |
+| `Alt+Shift+P` / `T` / `W` | Toggle Preview / Text Formatting / Tabs panel visibility (also in `View` dropdown) | Global |
 | `B` | Toggle Blackout Screen | Global |
-| `C` | Clear Screen (Stop Projection) | Global |
-| `Space` / `→` | Next Slide / Queue Item | Global |
-| `←` | Previous Slide / Queue Item | Global |
-| `Esc` | Close Dialogs / Clear Focus | Global |
-| `Ctrl+B` | Toggle Sidebar Collapse | Global |
-| `Ctrl+T` | Open Theme Gallery Dialog | Global |
-| `Ctrl+R` | Open Mobile Remote Controller Dialog | Global |
-| `Ctrl+L` | Open Live QR Stream Dialog | Global |
+| `Esc` | Stop Projection (skipped when modal dialog/alertdialog/menu is open) | Global |
+| `Space` / `→` | Play/Pause / Next Media | Global |
+| `←` | Previous Media | Global |
+| `F9` / `F10` | Toggle Projector Window / Clear Screen | Global |
+
+> **Invariants (`src/lib/shortcuts/manager.ts`)**: skips `e.isComposing`; supports shifted punctuation (`?`, `!`, etc.); falls back to physical `e.code` for `Alt`/Ctrl/IME layouts (e.g., Tamil IME / macOS Option).

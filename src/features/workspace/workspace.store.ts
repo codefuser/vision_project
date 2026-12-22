@@ -100,7 +100,9 @@ interface WorkspaceState {
   galleryBucket: string;
   galleryQuery: string;
   errorPageMode: boolean;
+  pendingSearchFocus: WorkspaceTab | null;
   setErrorPageMode: (v: boolean) => void;
+  setPendingSearchFocus: (tab: WorkspaceTab | null) => void;
   setGalleryOpen: (open: boolean) => void;
   setGalleryBucket: (bucket: string) => void;
   setGalleryQuery: (query: string) => void;
@@ -157,6 +159,7 @@ const DEFAULTS = {
   galleryBucket: "All",
   galleryQuery: "",
   errorPageMode: false,
+  pendingSearchFocus: null as WorkspaceTab | null,
 };
 
 const MAX_HISTORY = 50;
@@ -220,6 +223,7 @@ export const useWorkspace = create<WorkspaceState>()(
       setGalleryBucket: (bucket) => set({ galleryBucket: bucket }),
       setGalleryQuery: (query) => set({ galleryQuery: query }),
       setErrorPageMode: (v) => set({ errorPageMode: v }),
+      setPendingSearchFocus: (tab) => set({ pendingSearchFocus: tab }),
 
       resetLayout: () => {
         if (typeof window !== "undefined") {
@@ -237,7 +241,7 @@ export const useWorkspace = create<WorkspaceState>()(
       storage: createJSONStorage(() => localStorage),
       version: 7,
       partialize: (s) => {
-        const { _hydrated, galleryOpen, errorPageMode, ...rest } = s;
+        const { _hydrated, galleryOpen, errorPageMode, pendingSearchFocus, ...rest } = s;
         return rest;
       },
       onRehydrateStorage: () => () => {

@@ -88,8 +88,28 @@ export function SongsPanel() {
   const setSongsSearch = useWorkspace((s) => s.setSongsSearch);
   const setScrollPosition = useWorkspace((s) => s.setScrollPosition);
   const setSelectedSongId = useWorkspace((s) => s.setSelectedSongId);
+  const pendingSearchFocus = useWorkspace((s) => s.pendingSearchFocus);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const focusInput = () => {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+      setPendingSearchFocus(null);
+    };
+    if (pendingSearchFocus === "songs") {
+      focusInput();
+    }
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === "songs") focusInput();
+    };
+    window.addEventListener("workspace:focus-search", handler);
+    return () => window.removeEventListener("workspace:focus-search", handler);
+  }, [pendingSearchFocus, setPendingSearchFocus]);
   const listRef = useRef<HTMLDivElement>(null);
   const lastSearchKeyRef = useRef<string>("");
   // 120ms single debounce for instant search-as-you-type response
@@ -908,7 +928,6 @@ function SongSearchInput({ inputRef }: { inputRef: React.RefObject<HTMLInputElem
       }}
       placeholder="yesu · anbu · vaazhvu · இயேசு · title · lyric…"
       className="h-8 pl-7 text-sm"
-      autoFocus
     />
   );
 }

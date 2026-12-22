@@ -21,6 +21,9 @@ export function GlobalShortcuts() {
   const navigate = useNavigate();
   const router = useRouter();
   const setActiveTab = useWorkspace((s) => s.setActiveTab);
+  const showPanel = useWorkspace((s) => s.showPanel);
+  const setTabsCollapsed = useWorkspace((s) => s.setTabsCollapsed);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
   const sidebarCollapsed = useWorkspace((s) => s.sidebarCollapsed);
   const setSidebarCollapsed = useWorkspace((s) => s.setSidebarCollapsed);
   const togglePanel = useWorkspace((s) => s.togglePanel);
@@ -40,9 +43,20 @@ export function GlobalShortcuts() {
 
   // ─────────────────────────────────────────────────────────────────────
   // NAVIGATION — number row 1–4: workspace tabs (navigate to /project)
+  // Does NOT focus the search input — only activates the tab.
   // ─────────────────────────────────────────────────────────────────────
   const tabShortcut = (id: WorkspaceTab) => () => {
+    setPendingSearchFocus(null);
+    showPanel("tabs");
+    setTabsCollapsed(false);
     setActiveTab(id);
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement &&
+      ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)
+    ) {
+      document.activeElement.blur();
+    }
     if (router.state.location.pathname !== "/project") {
       void navigate({ to: "/project" });
     }
@@ -145,13 +159,21 @@ export function GlobalShortcuts() {
   // SEARCH FOCUS — Alt+number: switch tab + focus its search input
   // ─────────────────────────────────────────────────────────────────────
   const focusSearch = (id: WorkspaceTab) => () => {
+    showPanel("tabs");
+    setTabsCollapsed(false);
+    setPendingSearchFocus(id);
     setActiveTab(id);
-    if (router.state.location.pathname !== "/project") {
-      void navigate({ to: "/project" });
-    }
-    setTimeout(() => {
+    const dispatch = () =>
       window.dispatchEvent(new CustomEvent("workspace:focus-search", { detail: { tab: id } }));
-    }, 60);
+    if (router.state.location.pathname !== "/project") {
+      void navigate({ to: "/project" }).then(() => {
+        requestAnimationFrame(dispatch);
+        setTimeout(dispatch, 120);
+      });
+    } else {
+      requestAnimationFrame(dispatch);
+      setTimeout(dispatch, 60);
+    }
   };
   useShortcut({
     id: "search.media",
@@ -159,6 +181,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Media tab and focus the search box",
     keys: ["Alt+1"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("media"),
   });
   useShortcut({
@@ -167,6 +191,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Bible tab and focus the search box",
     keys: ["Alt+2"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("bible"),
   });
   useShortcut({
@@ -175,6 +201,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Songs tab and focus the search box",
     keys: ["Alt+3"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("songs"),
   });
   useShortcut({
@@ -183,6 +211,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Switch to Text tab and focus the search box",
     keys: ["Alt+4"],
+    allowInInput: true,
+    priority: 30,
     handler: focusSearch("text"),
   });
 
@@ -193,6 +223,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Open Theme Gallery and focus the search box",
     keys: ["Alt+5"],
+    allowInInput: true,
+    priority: 30,
     handler: () => {
       const isProject = router.state.location.pathname === "/project";
       if (!isProject) {
@@ -215,6 +247,8 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to the Playlists page",
     keys: ["Alt+6"],
+    allowInInput: true,
+    priority: 30,
     handler: () => void navigate({ to: "/playlists" }),
   });
   useShortcut({
@@ -223,9 +257,11 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Go to History page and focus search",
     keys: ["Alt+7"],
+    allowInInput: true,
+    priority: 30,
     handler: () => {
       void navigate({ to: "/history" });
-      setTimeout(() => window.dispatchEvent(new CustomEvent("history:focus-search")), 100);
+      setTimeout(() => window.dispatchEvent(new CustomEvent("history:focus-search")), 120);
     },
   });
   useShortcut({
@@ -234,9 +270,24 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Go to Settings page and focus search",
     keys: ["Alt+8"],
+    allowInInput: true,
+    priority: 30,
     handler: () => {
       void navigate({ to: "/settings" });
-      setTimeout(() => window.dispatchEvent(new CustomEvent("settings:focus-search")), 100);
+      setTimeout(() => window.dispatchEvent(new CustomEvent("settings:focus-search")), 120);
+    },
+  });
+  useShortcut({
+    id: "search.shortcuts",
+    label: "Focus Shortcut Center search",
+    category: "navigation",
+    description: "Go to Shortcut Center page and focus search",
+    keys: ["Alt+9"],
+    allowInInput: true,
+    priority: 30,
+    handler: () => {
+      void navigate({ to: "/shortcuts" });
+      setTimeout(() => window.dispatchEvent(new CustomEvent("shortcuts:focus-search")), 120);
     },
   });
 
@@ -250,6 +301,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to the Media Library",
     keys: ["Alt+L"],
+    allowInInput: true,
     handler: goTo("/library"),
   });
   useShortcut({
@@ -258,6 +310,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to Playlists",
     keys: ["Alt+Y"],
+    allowInInput: true,
     handler: goTo("/playlists"),
   });
   useShortcut({
@@ -266,6 +319,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to Service History",
     keys: ["Alt+H"],
+    allowInInput: true,
     handler: goTo("/history"),
   });
   useShortcut({
@@ -274,6 +328,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to the Projection workspace",
     keys: ["Alt+J"],
+    allowInInput: true,
     handler: goTo("/project"),
   });
   useShortcut({
@@ -282,6 +337,7 @@ export function GlobalShortcuts() {
     category: "navigation",
     description: "Navigate to Settings",
     keys: ["Alt+,"],
+    allowInInput: true,
     handler: goTo("/settings"),
   });
   useShortcut({
@@ -289,7 +345,8 @@ export function GlobalShortcuts() {
     label: "Open Shortcut Center",
     category: "navigation",
     description: "Open the Keyboard Shortcut Center",
-    keys: ["F1"],
+    keys: ["Alt+Shift+K"],
+    allowInInput: true,
     handler: goTo("/shortcuts"),
   });
 
@@ -475,7 +532,15 @@ export function GlobalShortcuts() {
     category: "projector",
     description: "Stop all projection (clear the projector screen)",
     keys: ["Escape"],
-    handler: () => send({ type: "STOP" }),
+    handler: () => {
+      if (
+        typeof document !== "undefined" &&
+        document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')
+      ) {
+        return false;
+      }
+      send({ type: "STOP" });
+    },
   });
   useShortcut({
     id: "projector.clear",

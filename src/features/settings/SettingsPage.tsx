@@ -293,6 +293,13 @@ export function SettingsPage() {
   }, [loaded, search]);
 
   /* ── Search ── */
+  useEffect(() => {
+    const handler = () => {
+      requestAnimationFrame(() => searchRef.current?.focus());
+    };
+    window.addEventListener("settings:focus-search", handler);
+    return () => window.removeEventListener("settings:focus-search", handler);
+  }, []);
   const searchHits = useMemo(() => searchSettings(search), [search]);
   const hitKeys = useMemo(() => {
     if (!search.trim()) return null;

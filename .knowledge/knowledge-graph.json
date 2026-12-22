@@ -94,7 +94,14 @@
       "label": "src/features/workspace/ProjectionWorkspace.tsx",
       "type": "component",
       "path": "src/features/workspace/ProjectionWorkspace.tsx",
-      "summary": "Split-panel operator workstation with LivePreviewPanel, collapsible TextFormattingPanel, and WorkspaceTabsPanel."
+      "summary": "Split-panel operator workstation with LivePreviewPanel, collapsible TextFormattingPanel, and WorkspaceTabsPanel (no second dock toolbar or Reset Layout row)."
+    },
+    {
+      "id": "file:workspace/WorkspaceViewMenu.tsx",
+      "label": "src/features/workspace/WorkspaceViewMenu.tsx",
+      "type": "component",
+      "path": "src/features/workspace/WorkspaceViewMenu.tsx",
+      "summary": "Hover/click View dropdown in the top header bar (on /project) toggling Preview, Text, and Tabs panel visibility with shortcut hints."
     },
     {
       "id": "file:workspace/WorkspaceTabsPanel.tsx",
@@ -393,6 +400,7 @@
   ],
   "edges": [
     { "source": "file:routes/__root.tsx", "target": "file:components/AppShell.tsx", "relation": "RENDERS" },
+    { "source": "file:components/AppShell.tsx", "target": "file:workspace/WorkspaceViewMenu.tsx", "relation": "RENDERS" },
     { "source": "file:components/AppShell.tsx", "target": "file:features/auth/components/ChurchBadge.tsx", "relation": "RENDERS" },
     { "source": "file:components/AppShell.tsx", "target": "file:features/auth/components/AuthDialog.tsx", "relation": "RENDERS" },
     { "source": "file:components/AppShell.tsx", "target": "file:features/auth/auth.store.ts", "relation": "INITIALIZES" },

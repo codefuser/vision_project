@@ -229,9 +229,9 @@ function ShortcutsPage() {
 
   // Listen for focus-search event
   useEffect(() => {
-    const h = () => searchRef.current?.focus();
-    window.addEventListener("settings:focus-search", h);
-    return () => window.removeEventListener("settings:focus-search", h);
+    const h = () => requestAnimationFrame(() => searchRef.current?.focus());
+    window.addEventListener("shortcuts:focus-search", h);
+    return () => window.removeEventListener("shortcuts:focus-search", h);
   }, []);
 
   const conflictedIds = useMemo(() => {

@@ -91,7 +91,27 @@ export function BiblePanel() {
   const wsScrollPos = useWorkspace((s) => s.scrollPositions.bible);
   const setBibleSearch = useWorkspace((s) => s.setBibleSearch);
   const setScrollPosition = useWorkspace((s) => s.setScrollPosition);
+  const pendingSearchFocus = useWorkspace((s) => s.pendingSearchFocus);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const focusInput = () => {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+      setPendingSearchFocus(null);
+    };
+    if (pendingSearchFocus === "bible") {
+      focusInput();
+    }
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === "bible") focusInput();
+    };
+    window.addEventListener("workspace:focus-search", handler);
+    return () => window.removeEventListener("workspace:focus-search", handler);
+  }, [pendingSearchFocus, setPendingSearchFocus]);
   const listRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebounce(query, 150);
   const [results, setResults] = useState<DisplayHit[]>([]);
@@ -845,7 +865,6 @@ function BibleSearchInput({
           : "yesu, anbu, grace, vaazhvu, ஆதியிலே"
       }
       className="h-8 min-w-[160px] flex-1 text-sm"
-      autoFocus
     />
   );
 }

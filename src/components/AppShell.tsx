@@ -26,6 +26,7 @@ import { GlobalFavoritesPopover } from "@/components/GlobalFavoritesPopover";
 import { AppStartupProvider } from "@/components/AppStartupProvider";
 import { ShortcutTooltip } from "@/components/ShortcutTooltip";
 import { useWorkspace } from "@/features/workspace/workspace.store";
+import { WorkspaceViewMenu } from "@/features/workspace/WorkspaceViewMenu";
 import { cn } from "@/lib/utils";
 import { StartupScreen } from "@/components/StartupScreen";
 import { useSessionHistory } from "@/features/history/session-history.store";
@@ -273,8 +274,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <AppStartupProvider>
-          {/* Integrated top bar — projector + favorites + theme controls. Compact, anchored, not floating. */}
-          <header className="flex h-10 shrink-0 items-center justify-end gap-2 border-b border-border bg-background px-3 select-none">
+          {/* Integrated top bar — View dropdown on left (Project), projector + favorites + theme controls on right. */}
+          <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-3 select-none">
+            <div className="flex items-center gap-2">
+              {(pathname === "/project" || pathname.startsWith("/project/")) && (
+                <WorkspaceViewMenu />
+              )}
+            </div>
+            <div className="flex items-center gap-2">
             <button
               onClick={() => setDialogOpen(true)}
               className={cn(
@@ -352,6 +359,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Monitor className="h-4 w-4" />
               )}
             </button>
+            </div>
           </header>
           <main className="flex-1 overflow-hidden">{children}</main>
         </AppStartupProvider>

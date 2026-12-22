@@ -82,6 +82,7 @@ interface LibraryToolbarProps {
   onDuplicateClick: () => void;
   onDeleteClick: () => void;
   onDropItemsToFolder: (itemIds: string[], targetFolderId: string | null) => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export function LibraryToolbar({
@@ -123,6 +124,7 @@ export function LibraryToolbar({
   onDuplicateClick,
   onDeleteClick,
   onDropItemsToFolder,
+  searchInputRef,
 }: LibraryToolbarProps) {
   const [showMoreDropdown, setShowMoreDropdown] = useState(false);
   const [foldersFirst, setFoldersFirst] = useState(true);
@@ -393,6 +395,7 @@ export function LibraryToolbar({
           <div className="relative flex items-center w-40 sm:w-52">
             <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="text"
               placeholder="Search library…"
               value={localSearch}

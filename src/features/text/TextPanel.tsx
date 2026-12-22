@@ -100,6 +100,27 @@ export function TextPanel() {
   const setTextSearch = useWorkspace((s) => s.setTextSearch);
   const setSelectedTextId = useWorkspace((s) => s.setSelectedTextId);
   const setScrollPosition = useWorkspace((s) => s.setScrollPosition);
+  const pendingSearchFocus = useWorkspace((s) => s.pendingSearchFocus);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const focusInput = () => {
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+      setPendingSearchFocus(null);
+    };
+    if (pendingSearchFocus === "text") {
+      focusInput();
+    }
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === "text") focusInput();
+    };
+    window.addEventListener("workspace:focus-search", handler);
+    return () => window.removeEventListener("workspace:focus-search", handler);
+  }, [pendingSearchFocus, setPendingSearchFocus]);
 
   const [selectedId, setSelectedId] = useState<string | null>(() => wsSelectedTextId);
   const [query, setQuery] = useState(() => wsTextSearch.query);
@@ -349,6 +370,7 @@ export function TextPanel() {
         <div className="relative flex-1 min-w-[160px]">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={searchInputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search text items…"

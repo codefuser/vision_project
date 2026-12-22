@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useRouterState } from "@tanstack/react-router";
+import { useWorkspace } from "@/features/workspace/workspace.store";
+import { useShortcut, useShortcutScope } from "@/lib/shortcuts/use-shortcut";
 import { useLibrary } from "@/stores/library.store";
 import { useMediaFavorites } from "@/stores/media-favorites.store";
 import { useFileManagerLayoutStore } from "@/stores/file-manager-layout.store";
@@ -34,6 +37,49 @@ type UndoAction =
   | { type: "createFolder"; folderId: string; folderName: string };
 
 export function LibraryShell() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const activeTab = useWorkspace((s) => s.activeTab);
+  const pendingSearchFocus = useWorkspace((s) => s.pendingSearchFocus);
+  const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
+  const isLibraryActive =
+    pathname === "/library" ||
+    pathname.startsWith("/library/") ||
+    ((pathname === "/project" || pathname.startsWith("/project/")) && activeTab === "media");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const isStandaloneLibrary = pathname === "/library" || pathname.startsWith("/library/");
+  useShortcutScope("media", isStandaloneLibrary);
+
+  useEffect(() => {
+    if (!isLibraryActive) return;
+    const focusInput = () => {
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+      setPendingSearchFocus(null);
+    };
+    if (pendingSearchFocus === "media") {
+      focusInput();
+    }
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === "media") focusInput();
+    };
+    window.addEventListener("workspace:focus-search", handler);
+    return () => window.removeEventListener("workspace:focus-search", handler);
+  }, [isLibraryActive, pendingSearchFocus, setPendingSearchFocus]);
+
+  useShortcut({
+    id: "media.focus-search",
+    label: "Focus Media search",
+    category: "media",
+    keys: ["/"],
+    scope: "media",
+    handler: () => {
+      if (!isLibraryActive) return false;
+      searchInputRef.current?.focus();
+    },
+  });
+
   const {
     folders,
     media,
@@ -529,10 +575,20 @@ export function LibraryShell() {
     navigateToFolder(current?.parentId ?? null);
   }, [currentFolderId, folders, navigateToFolder]);
 
-  // Keyboard Shortcuts Listener
+  // Keyboard Shortcuts Listener (only active when File Manager is visible)
   useEffect(() => {
+    if (!isLibraryActive) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
 
       // Space: Toggle Quick Look Modal
       if (e.key === " " && (selectedItems.length > 0 || inspectedItem)) {
@@ -733,7 +789,7 @@ export function LibraryShell() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedItems, filteredItems, clipboard, currentFolderId, handleUndo, pushUndo, toggleSelect, clearSelection, refreshMedia]);
+  }, [isLibraryActive, selectedItems, filteredItems, clipboard, currentFolderId, handleUndo, pushUndo, toggleSelect, clearSelection, refreshMedia]);
 
   const categoryCounts = useMemo<Record<CategoryFilter, number>>(() => {
     const counts: Record<CategoryFilter, number> = {
@@ -1047,6 +1103,7 @@ export function LibraryShell() {
     >
       {/* Top Quick Action Toolbar */}
       <LibraryToolbar
+        searchInputRef={searchInputRef}
         currentCategory={currentCategory}
         currentFolderId={currentFolderId}
         folders={folders}

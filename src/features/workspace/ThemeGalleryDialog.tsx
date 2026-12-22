@@ -98,6 +98,14 @@ export function ThemeGalleryDialog({ open, onOpenChange }: Props) {
     }
   }, [open, custom]);
 
+  useEffect(() => {
+    const handler = () => {
+      requestAnimationFrame(() => searchRef.current?.focus());
+    };
+    window.addEventListener("theme-gallery:focus-search", handler);
+    return () => window.removeEventListener("theme-gallery:focus-search", handler);
+  }, []);
+
   // Sync bucket/query to workspace store for persistence across sessions
   useEffect(() => {
     setGalleryBucket(bucket);
