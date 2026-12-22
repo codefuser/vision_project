@@ -227,7 +227,14 @@
       "label": "src/lib/bible/search.ts",
       "type": "search_engine",
       "path": "src/lib/bible/search.ts",
-      "summary": "Passage reference parser and full-text verse search engine across Tamil and English books."
+      "summary": "Passage reference parser (with Tanglish book aliases) and full 31,102-verse cross-language search engine (NFC Tamil, English, TANGLISH_MAP) with separate per-language caches and full-corpus ranking."
+    },
+    {
+      "id": "file:lib/bible/tanglish-map.ts",
+      "label": "src/lib/bible/tanglish-map.ts",
+      "type": "transliteration",
+      "path": "src/lib/bible/tanglish-map.ts",
+      "summary": "Comprehensive Tanglish/English-to-Tamil phonetic dictionary and NFC normalizer adapted from Bible_my_gift for Bible search."
     },
     {
       "id": "file:lib/bible/books.ts",
@@ -445,6 +452,7 @@
       "bible_search_and_projection": [
         "src/features/bible/BiblePanel.tsx",
         "src/lib/bible/search.ts",
+        "src/lib/bible/tanglish-map.ts",
         "src/lib/bible/loader.ts",
         "src/lib/bible/books.ts",
         "src/projection/adapters/bible.adapter.ts",

@@ -17,7 +17,7 @@ import {
   subscribeBibleProgress,
   type BibleLang,
 } from "@/lib/bible/loader";
-import { search, parseReference, getChapterVerses, type VerseHit } from "@/lib/bible/search";
+import { search, fullTextSearch, parseReference, getChapterVerses, type VerseHit } from "@/lib/bible/search";
 import { BIBLE_BOOKS } from "@/lib/bible/books";
 import { projectVerse } from "@/projection/adapters/bible.adapter";
 import { projectVerseAt } from "@/lib/bible/project-ref";
@@ -168,11 +168,11 @@ export function BiblePanel() {
     return () => observer.disconnect();
   }, []);
 
-  // Load required databases for current mode.
+  // Load required databases for current mode (always ensure both in verse-text mode for Tanglish/cross-language search).
   useEffect(() => {
-    if (displayMode === "both") void ensureBoth();
+    if (displayMode === "both" || searchMode === "verse") void ensureBoth();
     else void ensureLoaded(displayMode);
-  }, [displayMode, ensureBoth, ensureLoaded]);
+  }, [displayMode, searchMode, ensureBoth, ensureLoaded]);
 
   // Re-run display query when background Bible streaming or on-demand chapter load completes.
   useEffect(() => {
@@ -197,6 +197,8 @@ export function BiblePanel() {
 
     const dataPrimary = getBible(primary);
     const dataOther = other ? getBible(other) : null;
+    const searchOtherLang: BibleLang = primary === "en" ? "ta" : "en";
+    const searchOtherData = dataOther ?? getBible(searchOtherLang);
     if (!dataPrimary) return;
 
     const buildPair = (h: VerseHit): VerseHit | undefined => {
@@ -292,8 +294,15 @@ export function BiblePanel() {
         if (other) void ensureChapterLoaded(other, ref.book.index, targetCh);
       }
     } else {
-      // Verse text search — includes fuzzy/Tanglish via search().
-      primaryHits = search(q, dataPrimary, primary, 200);
+      // Verse text search — full 31,102-verse Bible_my_gift-style search across Tamil, English & Tanglish.
+      primaryHits = fullTextSearch(
+        q,
+        dataPrimary,
+        primary,
+        200,
+        searchOtherData,
+        searchOtherLang,
+      );
       setChapterCtx(null);
     }
 
@@ -869,6 +878,41 @@ function BibleSearchInput({
   );
 }
 
+function HighlightedVerseText({ text, terms }: { text: string; terms?: string[] }) {
+  if (!terms || terms.length === 0) return <>{text}</>;
+  const clean = Array.from(
+    new Set(terms.map((t) => t.normalize("NFC").trim()).filter((t) => t.length >= 1)),
+  );
+  if (clean.length === 0) return <>{text}</>;
+  try {
+    const escaped = clean
+      .sort((a, b) => b.length - a.length)
+      .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("|");
+    const regex = new RegExp(`(${escaped})`, "gi");
+    const parts = text.split(regex);
+    return (
+      <>
+        {parts.map((part, i) => {
+          const isMatch = clean.some((term) => part.toLowerCase() === term.toLowerCase());
+          return isMatch ? (
+            <mark
+              key={i}
+              className="rounded-sm bg-amber-400/30 px-0.5 font-semibold text-foreground"
+            >
+              {part}
+            </mark>
+          ) : (
+            part
+          );
+        })}
+      </>
+    );
+  } catch {
+    return <>{text}</>;
+  }
+}
+
 const VerseCard = memo(function VerseCard({
   dh,
   stableKey,
@@ -930,12 +974,12 @@ const VerseCard = memo(function VerseCard({
 
       <div className="flex-1 space-y-1.5 px-2.5 py-2">
         <p className="whitespace-pre-wrap text-[12.5px] leading-snug text-foreground/95">
-          {h.text}
+          <HighlightedVerseText text={h.text} terms={h.matched} />
         </p>
         {pair && (
           <div className="border-t border-dashed border-border/50 pt-1.5">
             <p className="whitespace-pre-wrap text-[12px] leading-snug text-muted-foreground">
-              {pair.text}
+              <HighlightedVerseText text={pair.text} terms={h.matched} />
             </p>
           </div>
         )}
