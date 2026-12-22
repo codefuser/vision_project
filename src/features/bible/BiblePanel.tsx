@@ -237,6 +237,19 @@ export function BiblePanel() {
   const selectedKeyRef = useRef<string | null>(null);
   const lastQueryRef = useRef<string>("");
   const searchRunIdRef = useRef(0);
+  const colsRef = useRef(1);
+  const resultsRef = useRef<DisplayHit[]>([]);
+  const pendingVerseRef = useRef<{ book: number; chapter: number; verse: number } | null>(null);
+  const navProjectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [navScrollTarget, setNavScrollTarget] = useState<{ index: number; tick: number } | null>(null);
+
+  const cancelPendingNavProject = useCallback(() => {
+    if (navProjectTimerRef.current) {
+      clearTimeout(navProjectTimerRef.current);
+      navProjectTimerRef.current = null;
+    }
+    pendingVerseRef.current = null;
+  }, []);
 
   // Loaded Bible references (memoized by dataRev; overlays imported custom version when active)
   const enData = useMemo(() => {
@@ -305,8 +318,9 @@ export function BiblePanel() {
   useEffect(() => {
     return () => {
       if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+      cancelPendingNavProject();
     };
-  }, []);
+  }, [cancelPendingNavProject]);
   useEffect(() => {
     if (wsBibleSearch.query) setQuery(wsBibleSearch.query);
   }, []);
@@ -586,6 +600,7 @@ export function BiblePanel() {
 
   // ───────── projection ─────────
   const project = (dh: DisplayHit, partOverride?: number) => {
+    cancelPendingNavProject();
     const h = dh.hit;
     const pair = dh.pair;
     const primaryLabel =
@@ -670,6 +685,7 @@ export function BiblePanel() {
   };
 
   const projectCombinedSelected = () => {
+    cancelPendingNavProject();
     const indices = [...selectedRange].sort((a, b) => a - b);
     if (indices.length < 2) return;
     const items = indices.map((i) => results[i]).filter(Boolean);
@@ -714,6 +730,7 @@ export function BiblePanel() {
   };
 
   const projectQueuedVerse = (item: QueuedVerse) => {
+    cancelPendingNavProject();
     const primary: BibleLang = displayMode === "ta" ? "ta" : "en";
     const text = primary === "ta" ? item.textTa || item.textEn : item.textEn || item.textTa;
     const subtext = displayMode === "both" ? item.textTa : undefined;
@@ -742,7 +759,8 @@ export function BiblePanel() {
     if (dh) project(dh);
   };
 
-  const selectIdx = (i: number, extendRange = false) => {
+  const selectIdx = (i: number, extendRange = false, keepPendingNav = false) => {
+    if (!keepPendingNav) cancelPendingNavProject();
     if (extendRange) {
       setSelectedRange((prev) => {
         const start = prev.length > 0 ? prev[0] : activeIdx;
@@ -817,6 +835,7 @@ export function BiblePanel() {
 
   // ───────── chapter navigation ─────────
   const navigateChapter = (delta: number) => {
+    cancelPendingNavProject();
     const ctx = chapterCtx;
     if (!ctx) return;
     const meta = BIBLE_BOOKS[ctx.book];
@@ -832,10 +851,10 @@ export function BiblePanel() {
   const navigateVerse = (delta: number) => {
     const projected = useProjection.getState().state?.textOverlay;
     if (projected?.kind === "bible_verse") {
-      const cur = results[activeIdx]?.hit;
-      let book = cur?.book,
-        chapter = cur?.chapter,
-        verse = cur?.verse;
+      const base = pendingVerseRef.current ?? results[activeIdx]?.hit;
+      let book = base?.book,
+        chapter = base?.chapter,
+        verse = base?.verse;
       if (book == null || chapter == null || verse == null) {
         if (chapterCtx) {
           book = chapterCtx.book;
@@ -861,13 +880,39 @@ export function BiblePanel() {
               nv = 1;
             } else return;
           }
-          void projectVerseAt({ book, chapter: nc, verse: nv });
+          const target = { book, chapter: nc, verse: nv };
+          pendingVerseRef.current = target;
           if (nc === chapterCtx?.chapter) {
             const idx = results.findIndex(
               (d) => d.hit.book === book && d.hit.chapter === nc && d.hit.verse === nv,
             );
-            if (idx >= 0) selectIdx(idx);
+            if (idx >= 0) {
+              selectIdx(idx, false, true);
+              setNavScrollTarget((prev) => ({ index: idx, tick: (prev?.tick ?? 0) + 1 }));
+            }
           }
+          if (navProjectTimerRef.current) clearTimeout(navProjectTimerRef.current);
+          navProjectTimerRef.current = setTimeout(() => {
+            navProjectTimerRef.current = null;
+            pendingVerseRef.current = null;
+            projectVerseAt(target);
+            const curList = resultsRef.current;
+            const curIdx = curList.findIndex(
+              (d) =>
+                d.hit.book === target.book &&
+                d.hit.chapter === target.chapter &&
+                d.hit.verse === target.verse,
+            );
+            const nextDh = curIdx >= 0 ? curList[curIdx + 1] : undefined;
+            useLiveExtras.getState().setNextSlidePreview(
+              nextDh
+                ? {
+                    label: `${nextDh.hit.bookNameLocal} ${nextDh.hit.chapter}:${nextDh.hit.verse}`,
+                    text: nextDh.hit.text,
+                  }
+                : null,
+            );
+          }, 220);
           return;
         }
       }
@@ -897,7 +942,9 @@ export function BiblePanel() {
     priority: 20,
     handler: () => {
       if (showSuggestions) return false;
-      selectIdx(Math.min(activeIdx + 1, Math.max(0, results.length - 1)));
+      const next = Math.min(activeIdx + 1, Math.max(0, results.length - 1));
+      selectIdx(next);
+      setNavScrollTarget((prev) => ({ index: next, tick: (prev?.tick ?? 0) + 1 }));
     },
   });
   useShortcut({
@@ -910,7 +957,9 @@ export function BiblePanel() {
     priority: 20,
     handler: () => {
       if (showSuggestions) return false;
-      selectIdx(Math.max(0, activeIdx - 1));
+      const prevIdx = Math.max(0, activeIdx - 1);
+      selectIdx(prevIdx);
+      setNavScrollTarget((prev) => ({ index: prevIdx, tick: (prev?.tick ?? 0) + 1 }));
     },
   });
   useShortcut({
@@ -920,7 +969,11 @@ export function BiblePanel() {
     keys: ["Shift+ArrowDown"],
     scope: "bible",
     priority: 25,
-    handler: () => selectIdx(Math.min(activeIdx + 1, Math.max(0, results.length - 1)), true),
+    handler: () => {
+      const next = Math.min(activeIdx + 1, Math.max(0, results.length - 1));
+      selectIdx(next, true);
+      setNavScrollTarget((prev) => ({ index: next, tick: (prev?.tick ?? 0) + 1 }));
+    },
   });
   useShortcut({
     id: "bible.next",
@@ -1122,6 +1175,21 @@ export function BiblePanel() {
     estimateSize: () => 165,
     overscan: 3,
   });
+
+  colsRef.current = cols;
+  resultsRef.current = results;
+
+  useEffect(() => {
+    if (!navScrollTarget || resultsRef.current.length === 0) return;
+    const clamped = Math.max(0, Math.min(navScrollTarget.index, resultsRef.current.length - 1));
+    const rowIdx = Math.floor(clamped / Math.max(1, colsRef.current));
+    virtualizer.scrollToIndex(rowIdx, { align: "auto" });
+    const raf = requestAnimationFrame(() => {
+      virtualizer.scrollToIndex(rowIdx, { align: "auto" });
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navScrollTarget]);
 
   const scrollToVerseIndex = (idx: number) => {
     selectIdx(idx);

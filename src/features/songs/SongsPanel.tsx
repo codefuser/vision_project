@@ -99,6 +99,15 @@ export function SongsPanel() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSlideRef = useRef<{ songId: number; slideIndex: number } | null>(null);
+  const slideProjectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPendingSlideProject = useCallback(() => {
+    if (slideProjectTimerRef.current) {
+      clearTimeout(slideProjectTimerRef.current);
+      slideProjectTimerRef.current = null;
+    }
+    pendingSlideRef.current = null;
+  }, []);
   const handleSongScroll = useCallback(() => {
     if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
     scrollSaveTimerRef.current = setTimeout(() => {
@@ -108,7 +117,8 @@ export function SongsPanel() {
   }, [setScrollPosition]);
   useEffect(() => () => {
     if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
-  }, []);
+    cancelPendingSlideProject();
+  }, [cancelPendingSlideProject]);
 
   useEffect(() => {
     const focusInput = () => {
@@ -321,6 +331,7 @@ export function SongsPanel() {
   }, [selectedSongId, userSongs, loaded]);
 
   const project = (song: Song, slideIndex: number) => {
+    cancelPendingSlideProject();
     touchUserSong(song.id);
     const text = song.slides[slideIndex] ?? song.content;
     projectSongSlide({
@@ -347,6 +358,7 @@ export function SongsPanel() {
   };
 
   const openSong = (song: Song) => {
+    cancelPendingSlideProject();
     selectSong(song.id);
     const slideIndex = activeSlideById[song.id] ?? 0;
     setActiveSlideById((m) => ({ ...m, [song.id]: slideIndex }));
@@ -409,6 +421,25 @@ export function SongsPanel() {
       else openSong(h.song);
     }),
   });
+  const scheduleSlideNav = (delta: number) => {
+    if (!selectedSong) return;
+    const base =
+      pendingSlideRef.current?.songId === selectedSong.id
+        ? pendingSlideRef.current.slideIndex
+        : (activeSlideById[selectedSong.id] ?? 0);
+    const maxIdx = Math.max(0, selectedSong.slides.length - 1);
+    const targetIdx = Math.max(0, Math.min(base + delta, maxIdx));
+    if (targetIdx === base) return;
+    const targetSong = selectedSong;
+    pendingSlideRef.current = { songId: targetSong.id, slideIndex: targetIdx };
+    setActiveSlideById((m) => ({ ...m, [targetSong.id]: targetIdx }));
+    if (slideProjectTimerRef.current) clearTimeout(slideProjectTimerRef.current);
+    slideProjectTimerRef.current = setTimeout(() => {
+      slideProjectTimerRef.current = null;
+      pendingSlideRef.current = null;
+      project(targetSong, targetIdx);
+    }, 220);
+  };
   useShortcut({
     id: "songs.next-slide",
     label: "Next slide",
@@ -417,12 +448,7 @@ export function SongsPanel() {
     scope: "songs",
     allowInInput: true,
     priority: 20,
-    handler: guarded(() => {
-      if (!selectedSong) return;
-      const cur = activeSlideById[selectedSong.id] ?? 0;
-      const next = Math.min(cur + 1, selectedSong.slides.length - 1);
-      if (next !== cur) project(selectedSong, next);
-    }),
+    handler: guarded(() => scheduleSlideNav(+1)),
   });
   useShortcut({
     id: "songs.prev-slide",
@@ -432,12 +458,7 @@ export function SongsPanel() {
     scope: "songs",
     allowInInput: true,
     priority: 20,
-    handler: guarded(() => {
-      if (!selectedSong) return;
-      const cur = activeSlideById[selectedSong.id] ?? 0;
-      const prev = Math.max(0, cur - 1);
-      if (prev !== cur) project(selectedSong, prev);
-    }),
+    handler: guarded(() => scheduleSlideNav(-1)),
   });
   useShortcut({
     id: "songs.close",
@@ -447,7 +468,10 @@ export function SongsPanel() {
     keys: ["Escape"],
     scope: "songs",
     allowInInput: true,
-    handler: guarded(() => selectSong(null)),
+    handler: guarded(() => {
+      cancelPendingSlideProject();
+      selectSong(null);
+    }),
   });
   useShortcut({
     id: "songs.favorite",
@@ -855,7 +879,15 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
   const addRunSheetItem = useRunSheet((s) => s.addItem);
   const [showMeta, setShowMeta] = useState(false);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const lastScrolledKeyRef = useRef<string | null>(null);
   const tags = useMemo(() => song.slides.map((s, i) => detectSlideTag(s, i)), [song.slides]);
+
+  useEffect(() => {
+    const key = `${song.id}:${activeSlide}`;
+    if (lastScrolledKeyRef.current === key) return;
+    lastScrolledKeyRef.current = key;
+    slideRefs.current[activeSlide]?.scrollIntoView({ behavior: "auto", block: "nearest" });
+  }, [song.id, activeSlide]);
 
   const jumpTo = (i: number) => {
     onSelect(i);
@@ -1001,7 +1033,7 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                   isProjected
                     ? "border-2 border-primary ring-1 ring-primary/40"
                     : isActive
-                      ? "border-primary/60"
+                      ? "border-primary bg-primary/[0.05] ring-1 ring-primary/35"
                       : "border-border/60",
                 )}
               >

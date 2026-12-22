@@ -86,9 +86,11 @@ const isIsolated = isProjectorPopup || isRemote || isLive || isStage || isLowerT
 ## 4. Virtualized Lists & Rendering Performance
 
 * **Bible Verse Lists**: Uses `@tanstack/react-virtual` in `BiblePanel.tsx`. Allows instant scrolling through thousands of verse search hits or entire chapters without DOM lag.
+  * **Keyboard Arrow Navigation**: `ArrowUp`/`ArrowDown`/`Shift+ArrowDown`/`ArrowLeft`/`ArrowRight` auto-scroll the active verse row into view via `virtualizer.scrollToIndex(rowIdx, { align: "auto" })` (with rAF follow-up). `ArrowLeft`/`ArrowRight` accumulate rapid taps via `pendingVerseRef` and debounce `projectVerseAt` by `220ms` so rapid taps highlight/scroll immediately and project only the final target verse without flashing intermediate verses (click / `Enter` project immediately and cancel pending timers).
 * **Song Lists**: Uses `@tanstack/react-virtual` in `SongsPanel.tsx` coupled with Web Worker offloading for search computations.
   * When search query is empty (`filter === "all"`), `useSongsRecent.items` (most recently opened/projected songs) render first at the top, followed by `userSongs` (`Mine`), then the remaining library songs.
   * `openSong()` calls `useSongsRecent.touch()` to move the opened song to the top without incrementing `counts`; `project()` calls `useSongsRecent.push()` which increments projection `counts`.
+  * **Slide Arrow Navigation**: `ArrowLeft`/`ArrowRight` in `SlidePane` accumulate rapid taps via `pendingSlideRef`, immediately highlight and auto-scroll the active slide card into view (`scrollIntoView({ behavior: "auto", block: "nearest" })`), and debounce `project()` by `220ms` so rapid taps jump directly to the final slide without flashing intermediate slides (click / `Enter` project immediately and cancel pending timers).
 * **Grapheme Truncation**: Tamil text is truncated using Unicode grapheme cluster boundary splitting (`src/lib/songs/grapheme.ts`) so Tamil vowel signs (*kombu*, *pulli*) never break across lines or truncation points.
 
 ---

@@ -111,7 +111,7 @@ export const VerseCard = memo(function VerseCard({
           : isRangeSelected
             ? "border-2 border-sky-400 ring-1 ring-sky-400/30"
             : isActive
-              ? "border-primary/65"
+              ? "border-primary bg-primary/[0.06] ring-1 ring-primary/40"
               : "border-border/60",
       )}
     >
