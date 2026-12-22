@@ -7,7 +7,7 @@
  *                         preview cards on the right. The operator sees
  *                         the library and the song's slides at the same time.
  */
-import { useEffect, useMemo, useRef, useState, memo, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, memo, useTransition, useDeferredValue, useCallback } from "react";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useShallow } from "zustand/react/shallow";
 import { Music, Loader2, Star, Send, Search, Plus, Pencil, Trash2, Filter, ListPlus, X } from "lucide-react";
@@ -98,6 +98,17 @@ export function SongsPanel() {
   const setPendingSearchFocus = useWorkspace((s) => s.setPendingSearchFocus);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleSongScroll = useCallback(() => {
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    scrollSaveTimerRef.current = setTimeout(() => {
+      const el = listRef.current;
+      if (el) setScrollPosition("songs", el.scrollTop);
+    }, 180);
+  }, [setScrollPosition]);
+  useEffect(() => () => {
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const focusInput = () => {
@@ -631,10 +642,7 @@ export function SongsPanel() {
                 query={query}
                 compact
                 listRef={listRef}
-                onScroll={() => {
-                  const el = listRef.current;
-                  if (el) setScrollPosition("songs", el.scrollTop);
-                }}
+                onScroll={handleSongScroll}
               />
             }
             right={
@@ -988,10 +996,10 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                   onProject(i);
                 }}
                 className={cn(
-                  "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border bg-card/85 transition-all",
-                  "hover:-translate-y-px hover:border-primary/70 hover:shadow-md",
+                  "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border bg-card transition-colors duration-100",
+                  "hover:border-primary/70",
                   isProjected
-                    ? "border-2 border-primary ring-2 ring-primary/35 shadow-md shadow-primary/20"
+                    ? "border-2 border-primary ring-1 ring-primary/40"
                     : isActive
                       ? "border-primary/60"
                       : "border-border/60",
@@ -1064,8 +1072,9 @@ function SongSearchInput({
     return () => document.removeEventListener("mousedown", onOut);
   }, [open]);
 
+  const deferredQuery = useDeferredValue(query);
   const suggestions = useMemo<SongSuggestionItem[]>(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     if (!q) return [];
     const out: SongSuggestionItem[] = [];
     const seen = new Set<string>();
@@ -1087,11 +1096,13 @@ function SongSearchInput({
       }
     }
 
-    // 2. Song title prefix/contains hits
+    // 2. Song title prefix/contains hits (capped scan for instant typing on 17k+ songs)
     if (allSongs && q.length >= 2) {
       let tCount = 0;
-      for (const s of allSongs) {
+      const scanCap = Math.min(allSongs.length, 3000);
+      for (let i = 0; i < scanCap; i++) {
         if (tCount >= 6 || out.length >= 12) break;
+        const s = allSongs[i];
         if (s.title.toLowerCase().includes(q) && !seen.has(s.title)) {
           seen.add(s.title);
           out.push({ value: s.title, label: s.title, kind: "title" });
@@ -1100,7 +1111,7 @@ function SongSearchInput({
       }
     }
     return out;
-  }, [query, allSongs]);
+  }, [deferredQuery, allSongs]);
 
   const applySelection = (val: string) => {
     setQuery(val);

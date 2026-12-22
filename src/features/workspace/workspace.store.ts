@@ -1,6 +1,50 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
 import type { GroupedStyles } from "@/lib/broadcast";
+
+/**
+ * Debounced localStorage adapter so rapid updates (typing, resizing, dragging)
+ * never stall the main thread with synchronous JSON.stringify + I/O.
+ */
+function createDebouncedStorage(delayMs = 300): StateStorage {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const pending = new Map<string, string>();
+  return {
+    getItem: (name) => {
+      if (typeof localStorage === "undefined") return null;
+      return localStorage.getItem(name);
+    },
+    setItem: (name, value) => {
+      if (typeof localStorage === "undefined") return;
+      pending.set(name, value);
+      const prev = timers.get(name);
+      if (prev) clearTimeout(prev);
+      timers.set(
+        name,
+        setTimeout(() => {
+          timers.delete(name);
+          const v = pending.get(name);
+          pending.delete(name);
+          if (v !== undefined) {
+            try {
+              localStorage.setItem(name, v);
+            } catch {
+              /* quota / private mode */
+            }
+          }
+        }, delayMs),
+      );
+    },
+    removeItem: (name) => {
+      if (typeof localStorage === "undefined") return;
+      const prev = timers.get(name);
+      if (prev) clearTimeout(prev);
+      timers.delete(name);
+      pending.delete(name);
+      localStorage.removeItem(name);
+    },
+  };
+}
 
 export type WorkspaceTab = "media" | "bible" | "songs" | "text";
 
@@ -238,10 +282,20 @@ export const useWorkspace = create<WorkspaceState>()(
     }),
     {
       name: "church-media-workspace",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createDebouncedStorage(300)),
       version: 7,
       partialize: (s) => {
-        const { _hydrated, galleryOpen, errorPageMode, pendingSearchFocus, ...rest } = s;
+        // Exclude transient / high-frequency fields so scroll & undo never serialize to localStorage
+        const {
+          _hydrated,
+          galleryOpen,
+          errorPageMode,
+          pendingSearchFocus,
+          scrollPositions,
+          historyStack,
+          historyIndex,
+          ...rest
+        } = s;
         return rest;
       },
       onRehydrateStorage: () => () => {

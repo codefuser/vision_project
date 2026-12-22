@@ -879,7 +879,7 @@ export function LibraryExplorerGrid({
                       {/* Top-Left Media Type Badge */}
                       <span
                         className={cn(
-                          "absolute top-2 left-2 z-10 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white backdrop-blur shadow-md",
+                          "absolute top-2 left-2 z-10 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white shadow-sm",
                           item.type === "image"
                             ? "bg-emerald-600/90"
                             : item.type === "video"
@@ -911,7 +911,7 @@ export function LibraryExplorerGrid({
                                 e.stopPropagation();
                                 onToggleFavorite(item);
                               }}
-                              className="h-6 w-6 rounded-md bg-black/70 hover:bg-amber-500 text-white hover:text-black flex items-center justify-center backdrop-blur transition shadow-xs cursor-pointer"
+                              className="h-6 w-6 rounded-md bg-black/75 hover:bg-amber-500 text-white hover:text-black flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Star
                                 className={cn(
@@ -934,7 +934,7 @@ export function LibraryExplorerGrid({
                             />
                             {item.type === "video" && (
                               <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                                <div className="h-9 w-9 rounded-full bg-black/70 backdrop-blur border border-white/20 flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform duration-200">
+                                <div className="h-9 w-9 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white shadow group-hover:scale-105 transition-transform duration-150">
                                   <Play className="h-4 w-4 fill-white ml-0.5" />
                                 </div>
                               </div>
@@ -963,11 +963,11 @@ export function LibraryExplorerGrid({
 
                         {/* Duration / Resolution overlay badge */}
                         {item.durationMs ? (
-                          <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-mono font-medium text-white backdrop-blur shadow">
+                          <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-mono font-medium text-white">
                             {formatDuration(item.durationMs)}
                           </span>
                         ) : item.width && item.height ? (
-                          <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-mono font-medium text-white backdrop-blur shadow">
+                          <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-mono font-medium text-white">
                             {item.width}×{item.height}
                           </span>
                         ) : null}

@@ -139,6 +139,11 @@ export function TextPanel() {
   const [savingPending, setSavingPending] = useState(false);
   const [, forceTick] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+  }, []);
 
   // Sync search/filter/selection to workspace store
   useEffect(() => {
@@ -432,8 +437,11 @@ export function TextPanel() {
           <div
             ref={listRef}
             onScroll={() => {
-              const el = listRef.current;
-              if (el) setScrollPosition("text", el.scrollTop);
+              if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+              scrollSaveTimerRef.current = setTimeout(() => {
+                const el = listRef.current;
+                if (el) setScrollPosition("text", el.scrollTop);
+              }, 180);
             }}
             className="min-h-0 overflow-y-auto border-r border-border"
           >

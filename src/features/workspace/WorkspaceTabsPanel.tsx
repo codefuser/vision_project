@@ -226,17 +226,14 @@ function TabBarButton({
         aria-selected={isActive}
         aria-label={tab.label}
         className={cn(
-          "group relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-all",
+          "relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150",
           isActive
-            ? "bg-background text-foreground shadow-sm after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary"
-            : "text-muted-foreground hover:bg-background/50 hover:text-foreground",
+            ? "bg-background text-foreground shadow-sm after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary"
+            : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
         )}
       >
-        <Icon className={cn("h-3.5 w-3.5", isActive && "text-primary")} />
-        <span>{tab.label}</span>
-        <kbd className="ml-0.5 hidden rounded border border-border/60 bg-muted/60 px-1 py-px font-mono text-[9px] text-muted-foreground/70 group-hover:inline-block">
-          {tab.keyHint}
-        </kbd>
+        <Icon className={cn("h-3.5 w-3.5 shrink-0 transition-colors duration-150", isActive && "text-primary")} />
+        <span className="whitespace-nowrap">{tab.label}</span>
       </button>
     </ShortcutTooltip>
   );

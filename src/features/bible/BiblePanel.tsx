@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, memo, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, memo, useCallback, useDeferredValue } from "react";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useShallow } from "zustand/react/shallow";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -274,7 +274,20 @@ export function BiblePanel() {
     return () => document.removeEventListener("mousedown", onOutside);
   }, [showSuggestions]);
 
-  // Restore persisted query & scroll
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleListScroll = useCallback(() => {
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    scrollSaveTimerRef.current = setTimeout(() => {
+      const el = listRef.current;
+      if (el) setScrollPosition("bible", el.scrollTop);
+    }, 180);
+  }, [setScrollPosition]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    };
+  }, []);
   useEffect(() => {
     if (wsBibleSearch.query) setQuery(wsBibleSearch.query);
   }, []);
@@ -306,11 +319,12 @@ export function BiblePanel() {
     return subscribeBibleProgress(() => setDataRev((r) => r + 1));
   }, []);
 
+  const deferredQuery = useDeferredValue(query);
   // Live instant autocomplete suggestions (Tanglish + Books + Frequency Words)
   const suggestions = useMemo<BibleSuggestion[]>(() => {
-    if (!query.trim()) return [];
-    return getBibleSuggestions(query, enData, taData, 14);
-  }, [query, enData, taData]);
+    if (!deferredQuery.trim()) return [];
+    return getBibleSuggestions(deferredQuery, enData, taData, 14);
+  }, [deferredQuery, enData, taData]);
 
   // Voice-to-Verse search (Web Speech API)
   const handleVoiceTranscript = useCallback(
@@ -1428,11 +1442,9 @@ export function BiblePanel() {
       {/* Main Content Area: Queue view OR Virtualized Verse Grid */}
       <div
         ref={listRef}
-        onScroll={() => {
-          const el = listRef.current;
-          if (el) setScrollPosition("bible", el.scrollTop);
-        }}
+        onScroll={handleListScroll}
         className="min-h-0 flex-1 overflow-y-auto p-2"
+        style={{ contain: "strict" }}
       >
         {filterChip === "queue" ? (
           <BibleQueueView
@@ -1723,14 +1735,14 @@ const VerseCard = memo(function VerseCard({
         onProject();
       }}
       className={cn(
-        "group relative flex h-full cursor-pointer flex-col rounded-lg border bg-card/85 backdrop-blur-sm transition-all",
-        "hover:-translate-y-px hover:border-primary/70 hover:bg-card hover:shadow-lg hover:shadow-primary/10",
+        "group relative flex h-full cursor-pointer flex-col rounded-lg border bg-card transition-colors duration-100",
+        "hover:border-primary/70 hover:bg-card",
         isProjected
-          ? "border-2 border-primary ring-2 ring-primary/35 shadow-lg shadow-primary/20"
+          ? "border-2 border-primary ring-1 ring-primary/40"
           : isRangeSelected
-            ? "border-2 border-sky-400 ring-2 ring-sky-400/25"
+            ? "border-2 border-sky-400 ring-1 ring-sky-400/30"
             : isActive
-              ? "border-primary/65 ring-1 ring-primary/20"
+              ? "border-primary/65"
               : "border-border/60",
       )}
     >
