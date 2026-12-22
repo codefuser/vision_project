@@ -171,11 +171,29 @@ export function BiblePanel() {
     return 2;
   });
 
-  // Filter states
+  // Filter states (tucked neatly inside Filters popover so header stays ultra-clean)
   const [filterChip, setFilterChip] = useState<FilterChip>("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [verseJumpOpen, setVerseJumpOpen] = useState(false);
   const [showBookRange, setShowBookRange] = useState(false);
   const [fromBook, setFromBook] = useState<number | undefined>(undefined);
   const [toBook, setToBook] = useState<number | undefined>(undefined);
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const verseJumpRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!filtersOpen && !verseJumpOpen) return;
+    const onOut = (e: MouseEvent) => {
+      if (filtersOpen && filtersRef.current && !filtersRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+      if (verseJumpOpen && verseJumpRef.current && !verseJumpRef.current.contains(e.target as Node)) {
+        setVerseJumpOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOut);
+    return () => document.removeEventListener("mousedown", onOut);
+  }, [filtersOpen, verseJumpOpen]);
 
   // Suggestions popover states
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -1112,6 +1130,7 @@ export function BiblePanel() {
 
   const chapterMeta = chapterCtx ? BIBLE_BOOKS[chapterCtx.book] : null;
   const activeRange = fromBook != null || toBook != null;
+  const hasActiveFilter = filterChip !== "all" || activeRange || Boolean(activeCustomMeta);
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
@@ -1201,7 +1220,7 @@ export function BiblePanel() {
         </div>
 
         {/* Translation / Display Mode Switcher */}
-        <div className="inline-flex overflow-hidden rounded-md border border-border bg-background text-[11px]">
+        <div className="inline-flex overflow-hidden rounded-md border border-border/70 bg-background text-[11px]">
           {(["en", "ta", "both"] as DisplayMode[]).map((m) => (
             <button
               key={m}
@@ -1210,9 +1229,9 @@ export function BiblePanel() {
                 if (m !== "both") void setLang(m);
               }}
               className={cn(
-                "cursor-pointer px-2 py-1 transition",
+                "cursor-pointer px-2 py-1 transition-colors",
                 displayMode === m
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-primary text-primary-foreground font-medium"
                   : "text-muted-foreground hover:bg-accent",
               )}
               title={
@@ -1227,65 +1246,105 @@ export function BiblePanel() {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => setVersionsOpen(true)}
-          title="Import / switch offline Bible versions (NIV, ESV, IRV, etc.)"
-          className={cn(
-            "inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition",
-            activeCustomMeta
-              ? "border-primary/50 bg-primary/10 text-primary"
-              : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
-          )}
-        >
-          {activeCustomMeta ? activeCustomMeta.name : "Versions"}
-        </button>
-      </div>
 
-      {/* Row 2: Compact Filter Pill Chips */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-border bg-muted/10 px-2 py-1">
-        {(
-          [
-            { id: "all", label: "All" },
-            { id: "ot", label: "OT" },
-            { id: "nt", label: "NT" },
-            { id: "favorites", label: `Favorites${favorites.length ? ` (${favorites.length})` : ""}` },
-            { id: "recent", label: "Recent" },
-            { id: "queue", label: `Queue${queue.length ? ` (${queue.length})` : ""}` },
-          ] as { id: FilterChip; label: string }[]
-        ).map((chip) => (
+        {/* Clean single Filters popover button (hides OT/NT/Fav/Recent/Queue/Book Range/Versions clutter) */}
+        <div ref={filtersRef} className="relative">
           <button
-            key={chip.id}
             type="button"
-            onClick={() => setFilterChip(chip.id)}
+            onClick={() => setFiltersOpen((v) => !v)}
+            title="Filters, Book Range, Queue & Versions"
             className={cn(
-              "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition",
-              filterChip === chip.id
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+              "relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-colors",
+              filtersOpen || hasActiveFilter
+                ? "border-primary/50 bg-primary/10 text-primary"
+                : "border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
-            {chip.id === "queue" && <ListMusic className="h-2.5 w-2.5" />}
-            {chip.label}
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span className="hidden @sm:inline">Filters</span>
+            {hasActiveFilter && (
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+            )}
           </button>
-        ))}
 
-        <button
-          type="button"
-          onClick={() => setShowBookRange((v) => !v)}
-          className={cn(
-            "ml-auto inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition",
-            showBookRange || activeRange
-              ? "border-primary/60 bg-primary/15 text-primary"
-              : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+          {filtersOpen && (
+            <div className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-border bg-popover p-2.5 text-xs text-popover-foreground shadow-2xl space-y-2.5">
+              <div>
+                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Scope & Lists
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "ot", label: "OT" },
+                      { id: "nt", label: "NT" },
+                      { id: "favorites", label: `Favorites${favorites.length ? ` (${favorites.length})` : ""}` },
+                      { id: "recent", label: "Recent" },
+                      { id: "queue", label: `Queue${queue.length ? ` (${queue.length})` : ""}` },
+                    ] as { id: FilterChip; label: string }[]
+                  ).map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => {
+                        setFilterChip(chip.id);
+                        setFiltersOpen(false);
+                      }}
+                      className={cn(
+                        "inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors",
+                        filterChip === chip.id
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                      )}
+                    >
+                      {chip.id === "queue" && <ListMusic className="h-3 w-3" />}
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 border-t border-border/60 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBookRange((v) => !v);
+                    setFiltersOpen(false);
+                  }}
+                  className={cn(
+                    "inline-flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border text-[11px] font-medium transition-colors",
+                    showBookRange || activeRange
+                      ? "border-primary/50 bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  Book Range{activeRange ? " ●" : ""}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiltersOpen(false);
+                    setVersionsOpen(true);
+                  }}
+                  className={cn(
+                    "inline-flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border text-[11px] font-medium transition-colors",
+                    activeCustomMeta
+                      ? "border-primary/50 bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                >
+                  <BookOpen className="h-3 w-3" />
+                  {activeCustomMeta ? activeCustomMeta.name : "Versions"}
+                </button>
+              </div>
+            </div>
           )}
-        >
-          <SlidersHorizontal className="h-2.5 w-2.5" />
-          Book Range
-        </button>
+        </div>
       </div>
 
-      {/* Optional Book Range Picker */}
+      {/* Optional Book Range Picker (only shown when explicitly toggled) */}
       {showBookRange && (
         <BookRangeFilter
           lang={primaryLang}
@@ -1299,89 +1358,138 @@ export function BiblePanel() {
           onClear={() => {
             setFromBook(undefined);
             setToBook(undefined);
+            setShowBookRange(false);
           }}
         />
       )}
 
-      {/* Chapter Quick-Jump Strip */}
-      {chapterCtx && chapterMeta && results.length > 0 && filterChip !== "queue" && (
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-border bg-card/60 px-2 py-1 text-[10px]">
-          <button
-            type="button"
-            disabled={chapterCtx.chapter <= 1}
-            onClick={() => navigateChapter(-1)}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded border border-border bg-background px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-          >
-            <ChevronLeft className="h-3 w-3" /> Ch
-          </button>
-          <span className="shrink-0 px-1 font-semibold text-primary">
-            {primaryLang === "ta" ? chapterMeta.nameTa : chapterMeta.name} {chapterCtx.chapter}
-          </span>
-          <button
-            type="button"
-            disabled={chapterCtx.chapter >= chapterMeta.chapters}
-            onClick={() => navigateChapter(+1)}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded border border-border bg-background px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-          >
-            Ch <ChevronRight className="h-3 w-3" />
-          </button>
-          <div className="mx-1 h-3 w-px shrink-0 bg-border" />
-          <div className="flex items-center gap-0.5">
-            {results.slice(0, 60).map((d, idx) => (
+      {/* Single Ultra-Slim Context Strip (merges Chapter Nav + Match Stats + Active Filter + Queue badge) */}
+      <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/10 px-2.5 text-[10px] text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {chapterCtx && chapterMeta && results.length > 0 && filterChip !== "queue" ? (
+            <>
               <button
-                key={d.hit.verse}
                 type="button"
-                onClick={() => scrollToVerseIndex(idx)}
-                className={cn(
-                  "h-5 min-w-[20px] shrink-0 cursor-pointer rounded px-1 text-[10px] transition",
-                  activeIdx === idx
-                    ? "bg-primary font-bold text-primary-foreground"
-                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                )}
+                disabled={chapterCtx.chapter <= 1}
+                onClick={() => navigateChapter(-1)}
+                title="Previous chapter"
+                className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
               >
-                {d.hit.verse}
+                <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Status / Breakdown Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-border px-2.5 py-1 text-[10px] text-muted-foreground">
-        <span className="flex flex-wrap items-center gap-1.5">
-          {loading && results.length === 0 ? (
-            "Loading bible…"
+              <span className="truncate font-semibold text-foreground/90">
+                {primaryLang === "ta" ? chapterMeta.nameTa : chapterMeta.name} {chapterCtx.chapter}
+              </span>
+              <button
+                type="button"
+                disabled={chapterCtx.chapter >= chapterMeta.chapters}
+                onClick={() => navigateChapter(+1)}
+                title="Next chapter"
+                className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              <span className="opacity-50">·</span>
+              <span>{results.length} verses</span>
+              <div ref={verseJumpRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setVerseJumpOpen((v) => !v)}
+                  className="ml-0.5 cursor-pointer rounded border border-border/60 bg-background px-1.5 py-px text-[9px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  Jump ▾
+                </button>
+                {verseJumpOpen && (
+                  <div className="absolute left-0 top-full z-50 mt-1 grid w-64 max-h-52 grid-cols-6 gap-1 overflow-y-auto rounded-lg border border-border bg-popover p-2 shadow-2xl">
+                    {results.map((d, idx) => (
+                      <button
+                        key={d.hit.verse}
+                        type="button"
+                        onClick={() => {
+                          scrollToVerseIndex(idx);
+                          setVerseJumpOpen(false);
+                        }}
+                        className={cn(
+                          "h-6 cursor-pointer rounded text-[10px] font-medium transition-colors",
+                          activeIdx === idx
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted/40 text-foreground hover:bg-accent",
+                        )}
+                      >
+                        {d.hit.verse}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : loading && results.length === 0 ? (
+            <span>Loading bible…</span>
           ) : filterChip === "queue" ? (
-            `Queue · ${queue.length} verse${queue.length === 1 ? "" : "s"}`
+            <span className="font-medium text-foreground/85">
+              Queue · {queue.length} verse{queue.length === 1 ? "" : "s"}
+            </span>
           ) : showingRecent && !query.trim() ? (
-            `Recent verses · ${results.length}`
+            <span>Recent verses · {results.length}</span>
           ) : searchMeta ? (
             <>
               <span className="font-medium text-foreground/85">
                 {searchMeta.total} match{searchMeta.total === 1 ? "" : "es"}
-                {searchMeta.total > results.length ? ` · showing top ${results.length}` : ""}
+                {searchMeta.total > results.length ? ` (top ${results.length})` : ""}
               </span>
               {searchMeta.total > 0 && (
-                <>
-                  <span className="rounded bg-muted px-1 py-px text-[9px]">OT {searchMeta.otCount}</span>
-                  <span className="rounded bg-muted px-1 py-px text-[9px]">NT {searchMeta.ntCount}</span>
-                </>
-              )}
-              <span className="opacity-70">· {searchMeta.ms.toFixed(1)}ms</span>
-              {searchMeta.autoFallback && (
-                <span className="rounded bg-sky-500/15 px-1 py-px text-[9px] text-sky-400">
-                  Smart verse search
+                <span className="opacity-70">
+                  · OT {searchMeta.otCount} / NT {searchMeta.ntCount}
                 </span>
               )}
+              <span className="hidden @sm:inline opacity-50">· {searchMeta.ms.toFixed(1)}ms</span>
             </>
           ) : (
-            `${results.length} result${results.length === 1 ? "" : "s"}`
+            <span>{results.length} result{results.length === 1 ? "" : "s"}</span>
           )}
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Languages className="h-3 w-3" />
-          {displayMode === "both" ? "Parallel" : primaryLang === "en" ? "KJV" : "BSI தமிழ்"}
-        </span>
+
+          {/* Active filter chip (only shown when non-default, 1-click clear) */}
+          {filterChip !== "all" && (
+            <button
+              type="button"
+              onClick={() => setFilterChip("all")}
+              className="ml-1 inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary/15 px-1.5 py-px text-[9px] font-semibold uppercase text-primary hover:bg-primary/25"
+              title="Clear filter"
+            >
+              {filterChip} <X className="h-2.5 w-2.5" />
+            </button>
+          )}
+          {activeRange && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromBook(undefined);
+                setToBook(undefined);
+                setShowBookRange(false);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary/15 px-1.5 py-px text-[9px] font-semibold text-primary hover:bg-primary/25"
+              title="Clear book range"
+            >
+              Range <X className="h-2.5 w-2.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {queue.length > 0 && filterChip !== "queue" && (
+            <button
+              type="button"
+              onClick={() => setFilterChip("queue")}
+              className="inline-flex cursor-pointer items-center gap-1 rounded bg-muted/60 px-1.5 py-px text-[9px] font-medium text-foreground/80 hover:bg-accent"
+            >
+              <ListMusic className="h-2.5 w-2.5" /> {queue.length}
+            </button>
+          )}
+          <span className="inline-flex items-center gap-1 opacity-75">
+            <Languages className="h-3 w-3" />
+            {displayMode === "both" ? "Parallel" : primaryLang === "en" ? "KJV" : "BSI தமிழ்"}
+          </span>
+        </div>
       </div>
 
       {/* Multi-part long verse stepper */}
