@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "../workspace.store";
@@ -12,12 +12,10 @@ interface AccordionSectionProps {
   children: ReactNode;
 }
 
-export function AccordionSection({ id, title, icon, badge, children }: AccordionSectionProps) {
-  const [mounted, setMounted] = useState(false);
-  const isOpen = useWorkspace((s) => s.textFormatSections[id] ?? false);
+export function AccordionSection({ id, title, icon, badge, defaultOpen = false, children }: AccordionSectionProps) {
+  const isOpen = useWorkspace((s) => s.textFormatSections[id] ?? defaultOpen);
   const setOpen = useWorkspace((s) => s.setTextFormatSectionOpen);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const isOpenActual = mounted ? isOpen : true;
+  const isOpenActual = isOpen;
 
   return (
     <div
@@ -27,10 +25,7 @@ export function AccordionSection({ id, title, icon, badge, children }: Accordion
       )}
     >
       <button
-        onClick={() => {
-          setMounted(true);
-          setOpen(id, !isOpen);
-        }}
+        onClick={() => setOpen(id, !isOpenActual)}
         className={cn(
           "flex w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left transition-colors",
           "hover:bg-accent/30",
@@ -52,7 +47,6 @@ export function AccordionSection({ id, title, icon, badge, children }: Accordion
         />
       </button>
       <div
-        ref={contentRef}
         className={cn(
           "overflow-hidden transition-all duration-200 ease-in-out",
           isOpenActual ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0",

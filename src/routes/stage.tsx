@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Bell, Clock, Maximize2, Minimize2, Minus, Plus, Timer, X } from "lucide-react";
+import { Bell, Clock, Maximize2, Minimize2, Minus, Plus, Timer, Wifi, X } from "lucide-react";
 import { useProjection } from "@/stores/projection.store";
 import {
   formatCountdown,
   initLiveExtrasChannel,
   useLiveExtras,
 } from "@/stores/live-extras.store";
+import { useStageRelayViewer } from "@/lib/sync/stage-relay";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/stage")({
@@ -22,10 +23,21 @@ export const Route = createFileRoute("/stage")({
 function StageMonitorPage() {
   const initProjection = useProjection((s) => s.init);
   const state = useProjection((s) => s.state);
-  const stageAlert = useLiveExtras((s) => s.stageAlert);
+  const localStageAlert = useLiveExtras((s) => s.stageAlert);
   const clearStageAlert = useLiveExtras((s) => s.clearStageAlert);
-  const nextSlidePreview = useLiveExtras((s) => s.nextSlidePreview);
-  const countdown = useLiveExtras((s) => s.countdown);
+  const localNextSlidePreview = useLiveExtras((s) => s.nextSlidePreview);
+  const localCountdown = useLiveExtras((s) => s.countdown);
+
+  const [token] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("t");
+  });
+  const relay = useStageRelayViewer(token);
+
+  const stageAlert = token && relay.remote ? relay.remote.stageAlert : localStageAlert;
+  const nextSlidePreview =
+    token && relay.remote ? relay.remote.nextSlidePreview : localNextSlidePreview;
+  const countdown = token && relay.remote ? relay.remote.countdown : localCountdown;
 
   const [now, setNow] = useState(() => new Date());
   const [fontScale, setFontScale] = useState(1);
@@ -52,8 +64,8 @@ function StageMonitorPage() {
     else void document.documentElement.requestFullscreen?.();
   };
 
-  const overlay = state?.textOverlay ?? null;
-  const isBlack = Boolean(state?.black);
+  const overlay = token && relay.remote ? relay.remote.overlay : (state?.textOverlay ?? null);
+  const isBlack = token && relay.remote ? relay.remote.black : Boolean(state?.black);
 
   const remainingSec =
     countdown.running && countdown.targetTs
@@ -98,6 +110,20 @@ function StageMonitorPage() {
             />
             {isBlack ? "Black Screen" : overlay ? "Live" : "Standby"}
           </span>
+
+          {token && (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                relay.connected
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  : "border-amber-500/40 bg-amber-500/15 text-amber-300",
+              )}
+            >
+              <Wifi className="h-3 w-3" />
+              {relay.connected ? "Wi-Fi Live" : "Connecting"}
+            </span>
+          )}
 
           {currentRef && (
             <span className="truncate text-lg font-bold text-amber-300">{currentRef}</span>

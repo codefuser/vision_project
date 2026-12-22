@@ -44,6 +44,8 @@ interface LiveExtrasData {
   recallHistory: RecallEntry[];
   uiAccent: UiAccent;
   uiDensity: UiDensity;
+  relayToken: string | null;
+  relayActive: boolean;
 }
 
 interface LiveExtrasStore extends LiveExtrasData {
@@ -59,6 +61,7 @@ interface LiveExtrasStore extends LiveExtrasData {
   setLowerThirdBg: (bg: LowerThirdBgMode) => void;
   setUiAccent: (accent: UiAccent) => void;
   setUiDensity: (density: UiDensity) => void;
+  setRelayState: (active: boolean, token?: string | null) => void;
   pushRecall: (overlay: TextOverlay) => void;
   clearRecall: () => void;
   _applyRemote: (patch: Partial<LiveExtrasData>) => void;
@@ -117,6 +120,8 @@ export const useLiveExtras = create<LiveExtrasStore>()(
       recallHistory: [],
       uiAccent: "default",
       uiDensity: "comfortable",
+      relayToken: null,
+      relayActive: false,
 
       setStageAlert: (message, kind = "info") => {
         const clean = message.trim();
@@ -201,6 +206,11 @@ export const useLiveExtras = create<LiveExtrasStore>()(
 
       setUiAccent: (accent) => set({ uiAccent: accent }),
       setUiDensity: (density) => set({ uiDensity: density }),
+      setRelayState: (active, token) =>
+        set((s) => ({
+          relayActive: active,
+          relayToken: token !== undefined ? token : s.relayToken,
+        })),
 
       pushRecall: (overlay) => {
         if (!overlay?.text && !overlay?.textEn && !overlay?.textTa) return;
@@ -239,6 +249,8 @@ export const useLiveExtras = create<LiveExtrasStore>()(
         recallHistory: s.recallHistory,
         uiAccent: s.uiAccent,
         uiDensity: s.uiDensity,
+        relayToken: s.relayToken,
+        relayActive: s.relayActive,
       }),
     },
   ),

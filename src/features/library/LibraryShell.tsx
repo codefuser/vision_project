@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { useWorkspace } from "@/features/workspace/workspace.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
 import { useShortcut, useShortcutScope } from "@/lib/shortcuts/use-shortcut";
 import { useLibrary } from "@/stores/library.store";
 import { useMediaFavorites } from "@/stores/media-favorites.store";
@@ -1360,6 +1361,16 @@ export function LibraryShell() {
           onProject={projectItem}
           onRename={(item) => setInlineEditingId(item.id)}
           onShowInFolder={handleShowInFolder}
+          onAddToRunSheet={(item) => {
+            if (!item.mediaRecord) return;
+            useRunSheet.getState().addItem({
+              kind: "media",
+              title: item.name,
+              subtitle: item.type.toUpperCase(),
+              payload: { mediaId: item.mediaRecord.id },
+            });
+            toast.success(`Added "${item.name}" to Run Sheet`);
+          }}
           onDuplicate={handleDuplicateItems}
           onMove={() => {}}
           onCopy={(items) => {

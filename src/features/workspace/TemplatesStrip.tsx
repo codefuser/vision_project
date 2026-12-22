@@ -5,7 +5,7 @@
  * and custom themes) lives in <ThemeGalleryDialog />.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Sparkles, ChevronDown, ChevronUp, Check, LayoutGrid, Save } from "lucide-react";
+import { Sparkles, ChevronDown, ChevronUp, Check } from "lucide-react";
 import { TEMPLATE_PRESETS } from "@/lib/templates/presets";
 import { applyTemplate, activeTemplateId } from "@/lib/templates/apply";
 import { useCustomTemplates } from "@/stores/custom-templates.store";
@@ -32,7 +32,6 @@ export function TemplatesStrip() {
   const setGalleryOpen = useWorkspace((s) => s.setGalleryOpen);
   const [open, setOpen] = useState(() => wsThemesOpen);
   const [active, setActive] = useState<string | null>(wsActiveTemplate ?? activeTemplateId());
-  const saveCurrent = useCustomTemplates((s) => s.saveCurrent);
   const customCount = useCustomTemplates((s) => s.templates.length);
   const recents = useThemeFavorites((s) => s.recents);
   const customThemes = useCustomTemplates((s) => s.templates);
@@ -59,12 +58,6 @@ export function TemplatesStrip() {
   useEffect(() => {
     setActiveTemplateId(active);
   }, [active]);
-
-  const onSaveQuick = () => {
-    const name = window.prompt("Theme name:", "My Theme");
-    if (!name || !name.trim()) return;
-    saveCurrent(name.trim());
-  };
 
   return (
     <div className="border-b border-border bg-muted/10">

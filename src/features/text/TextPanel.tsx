@@ -22,6 +22,7 @@ import {
   Filter,
   Languages,
   Check,
+  ListPlus,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -38,6 +39,8 @@ import {
 import { useTextItems, splitTextSlides, type TextItem } from "@/stores/text-items.store";
 import { projectTextSlide } from "@/projection/adapters/text.adapter";
 import { useProjection } from "@/stores/projection.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
 import { convertCompleted } from "@/lib/text/tanglish";
 import { searchTextItems } from "@/lib/text/search";
 import { useWorkspace } from "@/features/workspace/workspace.store";
@@ -264,6 +267,12 @@ export function TextPanel() {
       title: cleanTitle,
       text,
     });
+    const nextSlide = slides[i + 1];
+    useLiveExtras.getState().setNextSlidePreview(
+      nextSlide
+        ? { label: `${cleanTitle || "Text"} · Slide ${i + 2}`, text: nextSlide }
+        : null,
+    );
     setActiveSlide(i);
     pushRecent(selected.id, i);
     toast.success(`${cleanTitle || "Text"} · slide ${i + 1}`);
@@ -589,6 +598,22 @@ export function TextPanel() {
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
+                  <Tooltip content="Add to Sunday Service Run Sheet">
+                    <button
+                      onClick={() => {
+                        useRunSheet.getState().addItem({
+                          kind: "text",
+                          title: draftTitle.trim() || "Text Slide",
+                          subtitle: (draftContent || "").slice(0, 60),
+                          payload: { text: slides[activeSlide] ?? draftContent },
+                        });
+                        toast.success(`Added "${draftTitle.trim() || "Text"}" to Run Sheet`);
+                      }}
+                      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <ListPlus className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <Tooltip content="Duplicate (Ctrl+D)">
                     <button
                       onClick={handleDuplicate}

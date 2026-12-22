@@ -6,11 +6,15 @@ import {
   Monitor,
   Pause,
   Play,
+  QrCode,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Timer,
   Tv,
+  Wifi,
 } from "lucide-react";
+import QRCode from "qrcode";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   formatCountdown,
@@ -18,6 +22,11 @@ import {
   type SlideTransitionMode,
   type StageAlertKind,
 } from "@/stores/live-extras.store";
+import {
+  regenerateStageRelayToken,
+  startStageRelay,
+  stopStageRelay,
+} from "@/lib/sync/stage-relay";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -40,12 +49,31 @@ export function StageAndCountdownDialog({
   const setTransition = useLiveExtras((s) => s.setTransition);
   const autoSplitLongVerses = useLiveExtras((s) => s.autoSplitLongVerses);
   const setAutoSplitLongVerses = useLiveExtras((s) => s.setAutoSplitLongVerses);
+  const relayActive = useLiveExtras((s) => s.relayActive);
+  const relayToken = useLiveExtras((s) => s.relayToken);
 
   const [alertText, setAlertText] = useState("");
   const [alertKind, setAlertKind] = useState<StageAlertKind>("info");
   const [timerLabel, setTimerLabel] = useState(countdown.label);
   const [customMins, setCustomMins] = useState(5);
   const [tick, setTick] = useState(0);
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [showQr, setShowQr] = useState(false);
+
+  const stagePath = relayActive && relayToken ? `/stage?t=${relayToken}` : "/stage";
+  const lowerThirdPath =
+    relayActive && relayToken ? `/lower-third?t=${relayToken}` : "/lower-third";
+
+  useEffect(() => {
+    if (!showQr || !relayActive || !relayToken || typeof window === "undefined") {
+      setQrUrl(null);
+      return;
+    }
+    const url = `${window.location.origin}/stage?t=${relayToken}`;
+    void QRCode.toDataURL(url, { width: 160, margin: 1 })
+      .then(setQrUrl)
+      .catch(() => setQrUrl(null));
+  }, [showQr, relayActive, relayToken]);
 
   useEffect(() => {
     if (!open || !countdown.running) return;
@@ -91,16 +119,16 @@ export function StageAndCountdownDialog({
               <div className="flex gap-1">
                 <button
                   type="button"
-                  onClick={() => openRoute("/stage")}
+                  onClick={() => openRoute(stagePath)}
                   className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground"
                 >
                   <ExternalLink className="h-3 w-3" /> Open
                 </button>
                 <button
                   type="button"
-                  onClick={() => void copyRoute("/stage")}
+                  onClick={() => void copyRoute(stagePath)}
                   className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-border bg-background hover:bg-accent"
-                  title="Copy /stage URL"
+                  title="Copy Stage Monitor URL"
                 >
                   <Copy className="h-3 w-3" />
                 </button>
@@ -117,21 +145,90 @@ export function StageAndCountdownDialog({
               <div className="flex gap-1">
                 <button
                   type="button"
-                  onClick={() => openRoute("/lower-third")}
+                  onClick={() => openRoute(lowerThirdPath)}
                   className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground"
                 >
                   <ExternalLink className="h-3 w-3" /> Open
                 </button>
                 <button
                   type="button"
-                  onClick={() => void copyRoute("/lower-third")}
+                  onClick={() => void copyRoute(lowerThirdPath)}
                   className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-border bg-background hover:bg-accent"
-                  title="Copy /lower-third URL"
+                  title="Copy Lower-Third URL"
                 >
                   <Copy className="h-3 w-3" />
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* Wireless Cross-Device Relay (Wi-Fi iPad / Separate OBS PC) */}
+          <div className="space-y-2 rounded-lg border border-border bg-muted/15 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Wifi className={cn("h-3.5 w-3.5", relayActive ? "text-emerald-400" : "text-muted-foreground")} />
+                <span className="font-semibold">Wireless Wi-Fi Relay</span>
+                <span className="text-[10px] text-muted-foreground">
+                  {relayActive ? "(iPad / OBS PC active)" : "(same laptop only)"}
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                {relayActive && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowQr((v) => !v)}
+                      title="Show Stage Monitor QR code"
+                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-background hover:bg-accent"
+                    >
+                      <QrCode className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        regenerateStageRelayToken();
+                        toast.success("Generated new wireless link token");
+                      }}
+                      title="Rotate link token"
+                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-border bg-background hover:bg-accent"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (relayActive) {
+                      stopStageRelay();
+                      toast.info("Wireless relay stopped");
+                    } else {
+                      startStageRelay();
+                      setShowQr(true);
+                      toast.success("Wireless relay enabled for /stage & /lower-third");
+                    }
+                  }}
+                  className={cn(
+                    "cursor-pointer rounded px-2.5 py-1 text-[10px] font-semibold transition",
+                    relayActive
+                      ? "bg-destructive/15 text-destructive hover:bg-destructive/25"
+                      : "bg-emerald-500 text-black hover:bg-emerald-400",
+                  )}
+                >
+                  {relayActive ? "Stop" : "Enable"}
+                </button>
+              </div>
+            </div>
+            {relayActive && showQr && qrUrl && (
+              <div className="flex items-center gap-3 rounded-md border border-border bg-background p-2">
+                <img src={qrUrl} alt="Stage Monitor QR" className="h-24 w-24 rounded bg-white p-1" />
+                <div className="min-w-0 flex-1 space-y-1 text-[10px] text-muted-foreground">
+                  <div className="font-semibold text-foreground">Scan on Pastor/Stage Phone or iPad</div>
+                  <div className="truncate font-mono text-primary">{stagePath}</div>
+                  <div className="truncate font-mono">{lowerThirdPath}</div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Stage Alert / Nursery Alert */}

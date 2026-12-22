@@ -1,7 +1,9 @@
-import { ArrowDown, ArrowUp, ListMusic, Send, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ListMusic, ListPlus, Send, Trash2 } from "lucide-react";
 import type { QueuedVerse } from "@/stores/bible-search-queue.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
 import type { DisplayMode } from "@/lib/bible/store";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 interface Props {
   queue: QueuedVerse[];
@@ -22,6 +24,8 @@ export function BibleQueueView({
   onRemove,
   onClear,
 }: Props) {
+  const addRunSheetItem = useRunSheet((s) => s.addItem);
+
   if (queue.length === 0) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-4 py-10 text-center text-xs text-muted-foreground">
@@ -40,13 +44,32 @@ export function BibleQueueView({
         <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           Service Verse Queue · {queue.length}
         </span>
-        <button
-          type="button"
-          onClick={onClear}
-          className="cursor-pointer rounded px-2 py-0.5 text-[10px] font-medium text-destructive hover:bg-destructive/10"
-        >
-          Clear Queue
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              for (const q of queue) {
+                addRunSheetItem({
+                  kind: "bible",
+                  title: q.refEn,
+                  subtitle: q.refTa,
+                  payload: { book: q.book, chapter: q.chapter, verse: q.verse },
+                });
+              }
+              toast.success(`Copied ${queue.length} verse(s) to Run Sheet`);
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20"
+          >
+            <ListPlus className="h-3 w-3" /> Send to Run Sheet
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            className="cursor-pointer rounded px-2 py-0.5 text-[10px] font-medium text-destructive hover:bg-destructive/10"
+          >
+            Clear Queue
+          </button>
+        </div>
       </div>
       <div className="space-y-1.5">
         {queue.map((item, idx) => {

@@ -20,6 +20,8 @@ import {
 import { useRunSheet, type RunSheetItem, type RunSheetItemKind } from "@/stores/run-sheet.store";
 import { useLiveExtras } from "@/stores/live-extras.store";
 import { useProjection } from "@/stores/projection.store";
+import { logEvent } from "@/features/history/session-history.repo";
+import { useSessionHistory } from "@/features/history/session-history.store";
 import { projectVerseAt } from "@/lib/bible/project-ref";
 import { getSongs } from "@/lib/songs/loader";
 import { projectSongSlide } from "@/projection/adapters/song.adapter";
@@ -63,6 +65,8 @@ export function RunSheetPanel({ open, onClose }: { open: boolean; onClose: () =>
 
   const executeItem = async (item: RunSheetItem, idx: number) => {
     setCurrentIndex(idx);
+    const sid = useSessionHistory.getState().activeSessionId;
+    if (sid) void logEvent(sid, "PLAYLIST_ADVANCED", `Run Sheet: ${item.title}`, { module: "runsheet" });
     const nextItem = items[idx + 1];
     useLiveExtras.getState().setNextSlidePreview(
       nextItem

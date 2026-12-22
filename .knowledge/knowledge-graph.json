@@ -412,6 +412,20 @@
       "summary": "Floating Tanglish→Tamil, song title, and MRU search history dropdown for SongsPanel."
     },
     {
+      "id": "file:lib/sync/stage-relay.ts",
+      "label": "src/lib/sync/stage-relay.ts",
+      "type": "service",
+      "path": "src/lib/sync/stage-relay.ts",
+      "summary": "Cross-device Supabase Realtime broadcast relay (vp_stage_{token}) syncing /stage?t= and /lower-third?t= over Wi-Fi."
+    },
+    {
+      "id": "file:features/remote/components/MobileLiveToolsDrawer.tsx",
+      "label": "src/features/remote/components/MobileLiveToolsDrawer.tsx",
+      "type": "component",
+      "path": "src/features/remote/components/MobileLiveToolsDrawer.tsx",
+      "summary": "Mobile Remote drawer exposing Recall Prev, Run Sheet stepping, Stage/Nursery alerts, Countdown controls, and Slide Transitions."
+    },
+    {
       "id": "file:lib/bible/books.ts",
       "label": "src/lib/bible/books.ts",
       "type": "dataset",

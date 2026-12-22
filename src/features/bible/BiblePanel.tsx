@@ -50,6 +50,7 @@ import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useProjection } from "@/stores/projection.store";
 import { useBibleRecent } from "@/stores/bible-recent.store";
 import { useBibleSearchQueue, type QueuedVerse } from "@/stores/bible-search-queue.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
 import { useBibleVersions } from "@/stores/bible-versions.store";
 import { useLiveExtras } from "@/stores/live-extras.store";
 import { splitLongVerse } from "@/lib/bible/split-verse";
@@ -137,6 +138,7 @@ export function BiblePanel() {
   const clearHistory = useBibleSearchQueue((s) => s.clearHistory);
   const queue = useBibleSearchQueue((s) => s.queue);
   const addToQueue = useBibleSearchQueue((s) => s.addToQueue);
+  const addRunSheetItem = useRunSheet((s) => s.addItem);
   const removeFromQueue = useBibleSearchQueue((s) => s.removeFromQueue);
   const moveQueueItem = useBibleSearchQueue((s) => s.moveQueueItem);
   const clearQueue = useBibleSearchQueue((s) => s.clearQueue);
@@ -1540,7 +1542,13 @@ export function BiblePanel() {
                                         ? h.text
                                         : (pair?.text ?? taData?.[h.book]?.[h.chapter - 1]?.[h.verse - 1] ?? ""),
                                   });
-                                  toast.success(`Added ${meta.name} ${h.chapter}:${h.verse} to queue`);
+                                  addRunSheetItem({
+                                    kind: "bible",
+                                    title: `${meta.name} ${h.chapter}:${h.verse}`,
+                                    subtitle: `${meta.nameTa} ${h.chapter}:${h.verse}`,
+                                    payload: { book: h.book, chapter: h.chapter, verse: h.verse },
+                                  });
+                                  toast.success(`Added ${meta.name} ${h.chapter}:${h.verse} to Queue & Run Sheet`);
                                 }
                               }}
                               onToggleFav={() => {

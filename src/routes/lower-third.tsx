@@ -6,6 +6,7 @@ import {
   useLiveExtras,
   type LowerThirdBgMode,
 } from "@/stores/live-extras.store";
+import { useStageRelayViewer } from "@/lib/sync/stage-relay";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/lower-third")({
@@ -31,10 +32,18 @@ const BG_STYLES: Record<LowerThirdBgMode, string> = {
 function LowerThirdPage() {
   const initProjection = useProjection((s) => s.init);
   const state = useProjection((s) => s.state);
-  const bgMode = useLiveExtras((s) => s.lowerThirdBg);
+  const localBgMode = useLiveExtras((s) => s.lowerThirdBg);
   const setBgMode = useLiveExtras((s) => s.setLowerThirdBg);
-  const transition = useLiveExtras((s) => s.transition);
+  const localTransition = useLiveExtras((s) => s.transition);
   const [showControls, setShowControls] = useState(false);
+  const [token] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("t");
+  });
+  const relay = useStageRelayViewer(token);
+
+  const bgMode = token && relay.remote ? relay.remote.lowerThirdBg : localBgMode;
+  const transition = token && relay.remote ? relay.remote.transition : localTransition;
 
   useEffect(() => {
     initProjection();
@@ -47,7 +56,9 @@ function LowerThirdPage() {
     };
   }, [initProjection]);
 
-  const overlay = state?.black ? null : (state?.textOverlay ?? null);
+  const isBlack = token && relay.remote ? relay.remote.black : Boolean(state?.black);
+  const rawOverlay = token && relay.remote ? relay.remote.overlay : (state?.textOverlay ?? null);
+  const overlay = isBlack ? null : rawOverlay;
   const ref = overlay?.reference || overlay?.referenceEn || overlay?.referenceTa || "";
   const primary = overlay?.textTa || overlay?.text || overlay?.textEn || "";
   const secondary =

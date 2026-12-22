@@ -12,6 +12,7 @@ import { FocusManagerProvider } from "./focus-manager";
 import { useWorkspace, type PanelVisibility } from "./workspace.store";
 import { useProjection } from "@/stores/projection.store";
 import { formatCountdown, initLiveExtrasChannel, useLiveExtras } from "@/stores/live-extras.store";
+import { startStageRelay } from "@/lib/sync/stage-relay";
 import { cn } from "@/lib/utils";
 
 /**
@@ -66,6 +67,9 @@ export function ProjectionWorkspace() {
     init();
     initLiveExtrasChannel();
     send({ type: "PING" });
+    if (useLiveExtras.getState().relayActive) {
+      startStageRelay();
+    }
   }, [init, send]);
 
   // Automatically record projected text overlays for Alt+Z Recall Previous

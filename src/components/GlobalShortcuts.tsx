@@ -5,6 +5,11 @@ import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useWorkspace, type WorkspaceTab } from "@/features/workspace/workspace.store";
 import { useProjection } from "@/stores/projection.store";
 import { useLiveExtras } from "@/stores/live-extras.store";
+import { useRunSheet } from "@/stores/run-sheet.store";
+import { projectVerseAt } from "@/lib/bible/project-ref";
+import { getSongs } from "@/lib/songs/loader";
+import { projectSongSlide } from "@/projection/adapters/song.adapter";
+import { projectTextSlide } from "@/projection/adapters/text.adapter";
 import { useSettings } from "@/stores/settings.store";
 
 /**
@@ -564,6 +569,53 @@ export function GlobalShortcuts() {
       if (!prev) return false;
       send({ type: "LOAD_TEXT", overlay: prev.overlay });
     },
+  });
+  const stepRunSheet = (delta: number) => () => {
+    const rs = useRunSheet.getState();
+    if (rs.items.length === 0) return false;
+    const nextIdx = Math.max(0, Math.min(rs.items.length - 1, rs.currentIndex + delta));
+    const item = rs.items[nextIdx];
+    if (!item) return false;
+    rs.setCurrentIndex(nextIdx);
+    const nextItem = rs.items[nextIdx + 1];
+    useLiveExtras.getState().setNextSlidePreview(
+      nextItem
+        ? { label: nextItem.title, text: nextItem.subtitle || nextItem.payload.text || nextItem.title }
+        : null,
+    );
+    if (item.kind === "bible" && item.payload.book != null && item.payload.chapter != null && item.payload.verse != null) {
+      void projectVerseAt({ book: item.payload.book, chapter: item.payload.chapter, verse: item.payload.verse });
+    } else if (item.kind === "song" && item.payload.songId != null) {
+      const song = getSongs()?.find((s) => s.id === item.payload.songId);
+      if (song) {
+        const si = item.payload.slideIndex ?? 0;
+        projectSongSlide({ songId: song.id, slideIndex: si, totalSlides: song.slides.length || 1, title: song.title, text: song.slides[si] ?? song.content });
+      }
+    } else if (item.kind === "countdown") {
+      useLiveExtras.getState().startCountdown(item.payload.durationSec ?? 300, item.title || "Service starts in", true);
+    } else if (item.kind === "media" && item.payload.mediaId) {
+      send({ type: "LOAD", mediaId: item.payload.mediaId });
+    } else {
+      projectTextSlide({ title: item.title, text: item.payload.text || item.title, slideIndex: 0, totalSlides: 1, itemId: item.id });
+    }
+  };
+  useShortcut({
+    id: "runsheet.next",
+    label: "Run Sheet: Next Cue",
+    category: "playlist",
+    description: "Advance to the next item in the unified Sunday Service Run Sheet",
+    keys: ["Alt+]"],
+    allowInInput: true,
+    handler: stepRunSheet(1),
+  });
+  useShortcut({
+    id: "runsheet.prev",
+    label: "Run Sheet: Previous Cue",
+    category: "playlist",
+    description: "Go back to the previous item in the unified Sunday Service Run Sheet",
+    keys: ["Alt+["],
+    allowInInput: true,
+    handler: stepRunSheet(-1),
   });
   useShortcut({
     id: "projector.play-pause",

@@ -46,17 +46,22 @@ export function Select({
   options: { label: string; value: string }[];
 }) {
   return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-7 w-full cursor-pointer rounded-md border border-border bg-background px-1.5 text-xs outline-none transition hover:border-muted-foreground/30 focus:border-primary/50"
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <div className="relative">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-7 w-full cursor-pointer appearance-none rounded-md border border-border/80 bg-background pl-2 pr-6 text-xs text-foreground outline-none transition hover:border-primary/40 focus:border-primary/60 focus:ring-1 focus:ring-primary/20"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted-foreground">
+        ▾
+      </span>
+    </div>
   );
 }
 
@@ -104,21 +109,32 @@ export function SwitchRow({
   disabled?: boolean;
 }) {
   return (
-    <label
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
       className={cn(
-        "flex items-center gap-2 text-[11px]",
-        disabled ? "opacity-50" : "cursor-pointer",
+        "flex w-full items-center justify-between gap-2 rounded-md px-0.5 py-0.5 text-left text-[11px] transition",
+        disabled ? "opacity-50" : "cursor-pointer hover:text-foreground",
       )}
     >
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        disabled={disabled}
-        className="h-4 w-4 cursor-pointer rounded border-border text-primary accent-primary"
-      />
-      <span>{label}</span>
-    </label>
+      <span className={checked ? "text-foreground" : "text-muted-foreground"}>{label}</span>
+      <span
+        className={cn(
+          "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors",
+          checked ? "border-primary bg-primary" : "border-border bg-muted",
+        )}
+      >
+        <span
+          className={cn(
+            "inline-block h-3 w-3 rounded-full bg-background shadow-sm transition-transform",
+            checked ? "translate-x-3.5" : "translate-x-0.5",
+          )}
+        />
+      </span>
+    </button>
   );
 }
 
