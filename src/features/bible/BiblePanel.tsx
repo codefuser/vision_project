@@ -50,12 +50,16 @@ import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useProjection } from "@/stores/projection.store";
 import { useBibleRecent } from "@/stores/bible-recent.store";
 import { useBibleSearchQueue, type QueuedVerse } from "@/stores/bible-search-queue.store";
+import { useBibleVersions } from "@/stores/bible-versions.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
+import { splitLongVerse } from "@/lib/bible/split-verse";
 import { useWorkspace } from "@/features/workspace/workspace.store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { BibleSuggestionsDropdown } from "./BibleSuggestionsDropdown";
 import { BookRangeFilter } from "./BookRangeFilter";
 import { BibleQueueView } from "./BibleQueueView";
+import { BibleVersionsDialog } from "./BibleVersionsDialog";
 import { useVoiceSearch } from "./useVoiceSearch";
 
 type SearchMode = "reference" | "verse";
@@ -174,6 +178,37 @@ export function BiblePanel() {
   // Suggestions popover states
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [sugHighlightIdx, setSugHighlightIdx] = useState(-1);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [customBibleData, setCustomBibleData] = useState<import("@/lib/bible/loader").BibleData | null>(null);
+  const [splitState, setSplitState] = useState<{
+    parts: string[];
+    pairParts: string[];
+    partIdx: number;
+    base: DisplayHit;
+  } | null>(null);
+
+  const autoSplitLongVerses = useLiveExtras((s) => s.autoSplitLongVerses);
+  const activeCustomId = useBibleVersions((s) => s.activeCustomId);
+  const customVersions = useBibleVersions((s) => s.versions);
+  const loadVersionData = useBibleVersions((s) => s.loadVersionData);
+  const activeCustomMeta = useMemo(
+    () => customVersions.find((v) => v.id === activeCustomId) ?? null,
+    [customVersions, activeCustomId],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeCustomId) {
+      setCustomBibleData(null);
+      return;
+    }
+    void loadVersionData(activeCustomId).then((data) => {
+      if (!cancelled) setCustomBibleData(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCustomId, loadVersionData]);
 
   const searchMode = (wsBibleSearch.searchMode as SearchMode) || "reference";
   const setSearchMode = (sm: SearchMode) => setBibleSearch({ searchMode: sm });
@@ -182,9 +217,15 @@ export function BiblePanel() {
   const lastQueryRef = useRef<string>("");
   const searchRunIdRef = useRef(0);
 
-  // Loaded Bible references (memoized by dataRev)
-  const enData = useMemo(() => getBible("en") ?? null, [loaded.en, dataRev]);
-  const taData = useMemo(() => getBible("ta") ?? null, [loaded.ta, dataRev]);
+  // Loaded Bible references (memoized by dataRev; overlays imported custom version when active)
+  const enData = useMemo(() => {
+    if (activeCustomMeta?.lang === "en" && customBibleData) return customBibleData;
+    return getBible("en") ?? null;
+  }, [loaded.en, dataRev, activeCustomMeta, customBibleData]);
+  const taData = useMemo(() => {
+    if (activeCustomMeta?.lang === "ta" && customBibleData) return customBibleData;
+    return getBible("ta") ?? null;
+  }, [loaded.ta, dataRev, activeCustomMeta, customBibleData]);
   const { executeSearch } = useBibleSearchWorker(enData, taData);
 
   // Always load both EN + TA so Tanglish / cross-language search + suggestions work seamlessly
@@ -509,26 +550,47 @@ export function BiblePanel() {
   ]);
 
   // ───────── projection ─────────
-  const project = (dh: DisplayHit) => {
+  const project = (dh: DisplayHit, partOverride?: number) => {
     const h = dh.hit;
     const pair = dh.pair;
     const primaryLabel =
-      displayMode === "ta" || (displayMode === "both" && lang === "ta") ? "தமிழ்" : "KJV";
+      displayMode === "ta" || (displayMode === "both" && lang === "ta")
+        ? activeCustomMeta?.lang === "ta"
+          ? activeCustomMeta.name
+          : "தமிழ்"
+        : activeCustomMeta?.lang === "en"
+          ? activeCustomMeta.name
+          : "KJV";
     const metaPrimary = BIBLE_BOOKS[h.book];
-    const refPrimary = `${h.bookNameLocal} ${h.chapter}:${h.verse}`;
-    const refSecondary = pair ? `${pair.bookNameLocal} ${pair.chapter}:${pair.verse}` : null;
+    const parts = autoSplitLongVerses ? splitLongVerse(h.text, 220) : [h.text];
+    const pairParts =
+      autoSplitLongVerses && pair?.text ? splitLongVerse(pair.text, 220) : pair?.text ? [pair.text] : [];
+    const activePart = Math.max(0, Math.min(parts.length - 1, partOverride ?? 0));
+    const displayText = parts[activePart] ?? h.text;
+    const displayPair = pair ? (pairParts[activePart] ?? pairParts[0] ?? pair.text) : undefined;
+    const partSuffix = parts.length > 1 ? ` (${activePart + 1}/${parts.length})` : "";
+    if (parts.length > 1) {
+      setSplitState({ parts, pairParts, partIdx: activePart, base: dh });
+    } else {
+      setSplitState(null);
+    }
+
+    const refPrimary = `${h.bookNameLocal} ${h.chapter}:${h.verse}${partSuffix}`;
+    const refSecondary = pair ? `${pair.bookNameLocal} ${pair.chapter}:${pair.verse}${partSuffix}` : null;
     const reference =
       displayMode === "both" && refSecondary ? `${refPrimary} / ${refSecondary}` : refPrimary;
-    const refEn = `${metaPrimary.name} ${h.chapter}:${h.verse}`;
-    const refTa = `${metaPrimary.nameTa} ${h.chapter}:${h.verse}`;
+    const refEn = `${metaPrimary.name} ${h.chapter}:${h.verse}${partSuffix}`;
+    const refTa = `${metaPrimary.nameTa} ${h.chapter}:${h.verse}${partSuffix}`;
     const primary: BibleLang = displayMode === "ta" ? "ta" : "en";
-    const enTxt = primary === "en" ? h.text : (pair?.text ?? enData?.[h.book]?.[h.chapter - 1]?.[h.verse - 1] ?? "");
-    const taTxt = primary === "ta" ? h.text : (pair?.text ?? taData?.[h.book]?.[h.chapter - 1]?.[h.verse - 1] ?? "");
+    const enTxt =
+      primary === "en" ? displayText : (displayPair ?? enData?.[h.book]?.[h.chapter - 1]?.[h.verse - 1] ?? "");
+    const taTxt =
+      primary === "ta" ? displayText : (displayPair ?? taData?.[h.book]?.[h.chapter - 1]?.[h.verse - 1] ?? "");
     projectVerse({
       reference,
-      text: h.text,
+      text: displayText,
       translation: primaryLabel,
-      subtext: pair?.text,
+      subtext: displayPair,
       subtranslation: pair ? (primaryLabel === "KJV" ? "தமிழ்" : "KJV") : undefined,
       referenceEn: refEn,
       referenceTa: refTa,
@@ -539,6 +601,28 @@ export function BiblePanel() {
       chapter: h.chapter,
       verse: h.verse,
     });
+
+    // Sync Next Slide Preview to Stage Monitor (/stage)
+    if (parts.length > 1 && activePart + 1 < parts.length) {
+      useLiveExtras.getState().setNextSlidePreview({
+        label: `${metaPrimary.name} ${h.chapter}:${h.verse} (${activePart + 2}/${parts.length})`,
+        text: parts[activePart + 1],
+      });
+    } else {
+      const curIdx = results.findIndex(
+        (d) => d.hit.book === h.book && d.hit.chapter === h.chapter && d.hit.verse === h.verse,
+      );
+      const nextDh = curIdx >= 0 ? results[curIdx + 1] : undefined;
+      useLiveExtras.getState().setNextSlidePreview(
+        nextDh
+          ? {
+              label: `${nextDh.hit.bookNameLocal} ${nextDh.hit.chapter}:${nextDh.hit.verse}`,
+              text: nextDh.hit.text,
+            }
+          : null,
+      );
+    }
+
     selectedKeyRef.current = favKey(h.book, h.chapter, h.verse);
     pushRecent({
       book: h.book,
@@ -547,7 +631,7 @@ export function BiblePanel() {
       ref: `${metaPrimary.name} ${h.chapter}:${h.verse}`,
       text: h.text,
     });
-    toast.success(`Projecting ${metaPrimary.name} ${h.chapter}:${h.verse}`);
+    toast.success(`Projecting ${metaPrimary.name} ${h.chapter}:${h.verse}${partSuffix}`);
   };
 
   const projectCombinedSelected = () => {
@@ -1127,6 +1211,19 @@ export function BiblePanel() {
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => setVersionsOpen(true)}
+          title="Import / switch offline Bible versions (NIV, ESV, IRV, etc.)"
+          className={cn(
+            "inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition",
+            activeCustomMeta
+              ? "border-primary/50 bg-primary/10 text-primary"
+              : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+        >
+          {activeCustomMeta ? activeCustomMeta.name : "Versions"}
+        </button>
       </div>
 
       {/* Row 2: Compact Filter Pill Chips */}
@@ -1270,6 +1367,32 @@ export function BiblePanel() {
           {displayMode === "both" ? "Parallel" : primaryLang === "en" ? "KJV" : "BSI தமிழ்"}
         </span>
       </div>
+
+      {/* Multi-part long verse stepper */}
+      {splitState && splitState.parts.length > 1 && (
+        <div className="flex items-center justify-between border-b border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px]">
+          <span className="font-medium text-amber-400">
+            Long verse split · Part {splitState.partIdx + 1} / {splitState.parts.length}
+          </span>
+          <div className="flex items-center gap-1">
+            {splitState.parts.map((_, pIdx) => (
+              <button
+                key={pIdx}
+                type="button"
+                onClick={() => project(splitState.base, pIdx)}
+                className={cn(
+                  "cursor-pointer rounded px-2 py-0.5 text-[10px] font-semibold",
+                  pIdx === splitState.partIdx
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border bg-background hover:bg-accent",
+                )}
+              >
+                {pIdx + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Multi-select combined projection bar */}
       {selectedRange.length >= 2 && (
@@ -1491,6 +1614,8 @@ export function BiblePanel() {
           ))}
         </div>
       )}
+
+      <BibleVersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} />
     </div>
   );
 }

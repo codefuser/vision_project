@@ -3,9 +3,15 @@ import { Group, Panel, Separator, type PanelImperativeHandle } from "react-resiz
 import { LivePreviewPanel } from "./LivePreviewPanel";
 import { TextFormattingPanel } from "./TextFormattingPanel";
 import { WorkspaceTabsPanel } from "./WorkspaceTabsPanel";
+import { WorkspaceStatusBar } from "./WorkspaceStatusBar";
+import { RunSheetPanel } from "./RunSheetPanel";
+import { StageAndCountdownDialog } from "./StageAndCountdownDialog";
+import { CloudSyncDialog } from "./CloudSyncDialog";
+import { SermonNotesDialog } from "@/features/bible/SermonNotesDrawer";
 import { FocusManagerProvider } from "./focus-manager";
 import { useWorkspace, type PanelVisibility } from "./workspace.store";
 import { useProjection } from "@/stores/projection.store";
+import { formatCountdown, initLiveExtrasChannel, useLiveExtras } from "@/stores/live-extras.store";
 import { cn } from "@/lib/utils";
 
 /**
@@ -44,15 +50,52 @@ export function ProjectionWorkspace() {
   const setLeftPanelWidth = useWorkspace((s) => s.setLeftPanelWidth);
   const setLeftPanelLayout = useWorkspace((s) => s.setLeftPanelLayout);
   const [isDraggingHorizontal, setIsDraggingHorizontal] = useState(false);
+  const [runSheetOpen, setRunSheetOpen] = useState(false);
+  const [stageDialogOpen, setStageDialogOpen] = useState(false);
+  const [sermonNotesOpen, setSermonNotesOpen] = useState(false);
+  const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
 
   const init = useProjection((s) => s.init);
   const send = useProjection((s) => s.send);
+  const textOverlay = useProjection((s) => s.state?.textOverlay ?? null);
+  const countdown = useLiveExtras((s) => s.countdown);
+  const pauseCountdown = useLiveExtras((s) => s.pauseCountdown);
 
   useEffect(() => {
     init();
+    initLiveExtrasChannel();
     send({ type: "PING" });
   }, [init, send]);
+
+  // Automatically record projected text overlays for Alt+Z Recall Previous
+  useEffect(() => {
+    if (textOverlay && textOverlay.kind !== "announcement") {
+      useLiveExtras.getState().pushRecall(textOverlay);
+    }
+  }, [textOverlay]);
+
+  // Live countdown ticker when projecting countdown to the main projector
+  useEffect(() => {
+    if (!countdown.running || !countdown.projectToMain || !countdown.targetTs) return;
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((countdown.targetTs! - Date.now()) / 1000));
+      send({
+        type: "LOAD_TEXT",
+        overlay: {
+          reference: countdown.label || "Service starts in",
+          text: formatCountdown(rem),
+          kind: "announcement",
+        },
+      });
+      if (rem <= 0) {
+        pauseCountdown();
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [countdown.running, countdown.projectToMain, countdown.targetTs, countdown.label, send, pauseCountdown]);
 
   const allHidden = !visible.preview && !visible.textFormat && !visible.tabs;
   const leftVisible = visible.preview || visible.textFormat;
@@ -217,6 +260,19 @@ export function ProjectionWorkspace() {
             </div>
           )}
         </div>
+
+        <WorkspaceStatusBar
+          runSheetOpen={runSheetOpen}
+          onToggleRunSheet={() => setRunSheetOpen((v) => !v)}
+          onOpenStageControls={() => setStageDialogOpen(true)}
+          onOpenSermonNotes={() => setSermonNotesOpen(true)}
+          onOpenCloudSync={() => setCloudSyncOpen(true)}
+        />
+
+        <RunSheetPanel open={runSheetOpen} onClose={() => setRunSheetOpen(false)} />
+        <StageAndCountdownDialog open={stageDialogOpen} onOpenChange={setStageDialogOpen} />
+        <SermonNotesDialog open={sermonNotesOpen} onOpenChange={setSermonNotesOpen} />
+        <CloudSyncDialog open={cloudSyncOpen} onOpenChange={setCloudSyncOpen} />
       </div>
     </FocusManagerProvider>
   );

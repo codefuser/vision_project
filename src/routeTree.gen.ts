@@ -15,12 +15,14 @@ import { Route as DeveloperHubRouteImport } from './routes/developer-hub'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LiveRouteImport } from './routes/live'
+import { Route as LowerThirdRouteImport } from './routes/lower-third'
 import { Route as PlaylistsRouteImport } from './routes/playlists'
 import { Route as ProjectRouteImport } from './routes/project'
 import { Route as RemoteRouteImport } from './routes/remote'
 import { Route as RoadmapRouteImport } from './routes/roadmap'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ShortcutsRouteImport } from './routes/shortcuts'
+import { Route as StageRouteImport } from './routes/stage'
 import { Route as HistoryIndexRouteImport } from './routes/history.index'
 import { Route as HistoryIdRouteImport } from './routes/history.$id'
 import { Route as PlaylistsIdRouteImport } from './routes/playlists.$id'
@@ -56,6 +58,11 @@ const LiveRoute = LiveRouteImport.update({
   path: '/live',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LowerThirdRoute = LowerThirdRouteImport.update({
+  id: '/lower-third',
+  path: '/lower-third',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlaylistsRoute = PlaylistsRouteImport.update({
   id: '/playlists',
   path: '/playlists',
@@ -86,6 +93,11 @@ const ShortcutsRoute = ShortcutsRouteImport.update({
   path: '/shortcuts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StageRoute = StageRouteImport.update({
+  id: '/stage',
+  path: '/stage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HistoryIndexRoute = HistoryIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -114,12 +126,14 @@ export interface FileRoutesByFullPath {
   '/history': typeof HistoryRouteWithChildren
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
+  '/lower-third': typeof LowerThirdRoute
   '/playlists': typeof PlaylistsRouteWithChildren
   '/project': typeof ProjectRoute
   '/remote': typeof RemoteRoute
   '/roadmap': typeof RoadmapRoute
   '/settings': typeof SettingsRoute
   '/shortcuts': typeof ShortcutsRoute
+  '/stage': typeof StageRoute
   '/history/$id': typeof HistoryIdRoute
   '/playlists/$id': typeof PlaylistsIdRoute
   '/service/$id': typeof ServiceIdRoute
@@ -131,12 +145,14 @@ export interface FileRoutesByTo {
   '/developer-hub': typeof DeveloperHubRoute
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
+  '/lower-third': typeof LowerThirdRoute
   '/playlists': typeof PlaylistsRouteWithChildren
   '/project': typeof ProjectRoute
   '/remote': typeof RemoteRoute
   '/roadmap': typeof RoadmapRoute
   '/settings': typeof SettingsRoute
   '/shortcuts': typeof ShortcutsRoute
+  '/stage': typeof StageRoute
   '/history/$id': typeof HistoryIdRoute
   '/playlists/$id': typeof PlaylistsIdRoute
   '/service/$id': typeof ServiceIdRoute
@@ -150,12 +166,14 @@ export interface FileRoutesById {
   '/history': typeof HistoryRouteWithChildren
   '/library': typeof LibraryRoute
   '/live': typeof LiveRoute
+  '/lower-third': typeof LowerThirdRoute
   '/playlists': typeof PlaylistsRouteWithChildren
   '/project': typeof ProjectRoute
   '/remote': typeof RemoteRoute
   '/roadmap': typeof RoadmapRoute
   '/settings': typeof SettingsRoute
   '/shortcuts': typeof ShortcutsRoute
+  '/stage': typeof StageRoute
   '/history/$id': typeof HistoryIdRoute
   '/playlists/$id': typeof PlaylistsIdRoute
   '/service/$id': typeof ServiceIdRoute
@@ -170,12 +188,14 @@ export interface FileRouteTypes {
     | '/history'
     | '/library'
     | '/live'
+    | '/lower-third'
     | '/playlists'
     | '/project'
     | '/remote'
     | '/roadmap'
     | '/settings'
     | '/shortcuts'
+    | '/stage'
     | '/history/$id'
     | '/playlists/$id'
     | '/service/$id'
@@ -187,12 +207,14 @@ export interface FileRouteTypes {
     | '/developer-hub'
     | '/library'
     | '/live'
+    | '/lower-third'
     | '/playlists'
     | '/project'
     | '/remote'
     | '/roadmap'
     | '/settings'
     | '/shortcuts'
+    | '/stage'
     | '/history/$id'
     | '/playlists/$id'
     | '/service/$id'
@@ -205,12 +227,14 @@ export interface FileRouteTypes {
     | '/history'
     | '/library'
     | '/live'
+    | '/lower-third'
     | '/playlists'
     | '/project'
     | '/remote'
     | '/roadmap'
     | '/settings'
     | '/shortcuts'
+    | '/stage'
     | '/history/$id'
     | '/playlists/$id'
     | '/service/$id'
@@ -224,12 +248,14 @@ export interface RootRouteChildren {
   HistoryRoute: typeof HistoryRouteWithChildren
   LibraryRoute: typeof LibraryRoute
   LiveRoute: typeof LiveRoute
+  LowerThirdRoute: typeof LowerThirdRoute
   PlaylistsRoute: typeof PlaylistsRouteWithChildren
   ProjectRoute: typeof ProjectRoute
   RemoteRoute: typeof RemoteRoute
   RoadmapRoute: typeof RoadmapRoute
   SettingsRoute: typeof SettingsRoute
   ShortcutsRoute: typeof ShortcutsRoute
+  StageRoute: typeof StageRoute
   ServiceIdRoute: typeof ServiceIdRoute
 }
 
@@ -277,6 +303,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LiveRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lower-third': {
+      id: '/lower-third'
+      path: '/lower-third'
+      fullPath: '/lower-third'
+      preLoaderRoute: typeof LowerThirdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/playlists': {
       id: '/playlists'
       path: '/playlists'
@@ -317,6 +350,13 @@ declare module '@tanstack/react-router' {
       path: '/shortcuts'
       fullPath: '/shortcuts'
       preLoaderRoute: typeof ShortcutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stage': {
+      id: '/stage'
+      path: '/stage'
+      fullPath: '/stage'
+      preLoaderRoute: typeof StageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/history/': {
@@ -382,12 +422,14 @@ const rootRouteChildren: RootRouteChildren = {
   HistoryRoute: HistoryRouteWithChildren,
   LibraryRoute: LibraryRoute,
   LiveRoute: LiveRoute,
+  LowerThirdRoute: LowerThirdRoute,
   PlaylistsRoute: PlaylistsRouteWithChildren,
   ProjectRoute: ProjectRoute,
   RemoteRoute: RemoteRoute,
   RoadmapRoute: RoadmapRoute,
   SettingsRoute: SettingsRoute,
   ShortcutsRoute: ShortcutsRoute,
+  StageRoute: StageRoute,
   ServiceIdRoute: ServiceIdRoute,
 }
 export const routeTree = rootRouteImport

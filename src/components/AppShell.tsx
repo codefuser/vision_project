@@ -21,6 +21,7 @@ import {
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { useSettings } from "@/stores/settings.store";
 import { useProjection } from "@/stores/projection.store";
+import { initLiveExtrasChannel } from "@/stores/live-extras.store";
 import { projectionEngine } from "@/projection";
 import { GlobalFavoritesPopover } from "@/components/GlobalFavoritesPopover";
 import { AppStartupProvider } from "@/components/AppStartupProvider";
@@ -87,6 +88,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     init();
+    initLiveExtrasChannel();
     projectionEngine.bootstrap();
     initBackupScheduler();
     void useAuthStore.getState().init();

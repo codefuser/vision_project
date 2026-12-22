@@ -30,6 +30,8 @@ const KNOWN_ROUTE_PREFIXES = [
   "/developer-hub",
   "/remote",
   "/live",
+  "/stage",
+  "/lower-third",
 ];
 
 function isKnownRoute(pathname: string): boolean {
@@ -244,10 +246,12 @@ function RootComponent() {
   const isProjectorPopup =
     typeof window !== "undefined" && window.opener != null && window.name === "church-projector";
 
-  // Detect mobile remote page & live viewer page
+  // Detect mobile remote page, live viewer, stage monitor, and OBS lower-third
   const isRemote = pathname === "/remote" || pathname.startsWith("/remote/");
   const isLive = pathname === "/live" || pathname.startsWith("/live/");
-  const isIsolated = isProjectorPopup || isRemote || isLive;
+  const isStage = pathname === "/stage" || pathname.startsWith("/stage/");
+  const isLowerThird = pathname === "/lower-third" || pathname.startsWith("/lower-third/");
+  const isIsolated = isProjectorPopup || isRemote || isLive || isStage || isLowerThird;
 
   return (
     <QueryClientProvider client={queryClient}>

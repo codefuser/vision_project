@@ -32,6 +32,8 @@ TanStack Router utilizes **file-based routing**. The route tree is auto-generate
 | `history.$id.tsx` | `/history/:id` | `SessionDetailPage` | Chronological event timeline of projected verses, lyrics, media, and themes. |
 | `remote.tsx` | `/remote` | `MobileRemoteApp` | Mobile phone remote control application for pastors and operators. |
 | `live.tsx` | `/live` | `LiveViewerPage` | Public live projection viewer for congregation smartphones. |
+| `stage.tsx` | `/stage` | `StageMonitorPage` | Isolated confidence monitor (current/next slide, clock, countdown, stage/nursery alerts). |
+| `lower-third.tsx` | `/lower-third` | `LowerThirdPage` | Isolated OBS/YouTube Live lower-third overlay (transparent, chroma green/blue, dark). |
 | `settings.tsx` | `/settings` | `SettingsPage` | System settings, typography preferences, backup triggers. |
 | `shortcuts.tsx` | `/shortcuts` | `ShortcutsPage` | Interactive searchable directory of all registered keyboard shortcuts. |
 | `developer-hub.tsx`| `/developer-hub` | `DeveloperHubPage` | Project story, tech stack details, open source information. |
@@ -47,7 +49,9 @@ TanStack Router utilizes **file-based routing**. The route tree is auto-generate
 const isProjectorPopup = typeof window !== "undefined" && window.opener != null && window.name === "church-projector";
 const isRemote = pathname === "/remote" || pathname.startsWith("/remote/");
 const isLive = pathname === "/live" || pathname.startsWith("/live/");
-const isIsolated = isProjectorPopup || isRemote || isLive;
+const isStage = pathname === "/stage" || pathname.startsWith("/stage/");
+const isLowerThird = pathname === "/lower-third" || pathname.startsWith("/lower-third/");
+const isIsolated = isProjectorPopup || isRemote || isLive || isStage || isLowerThird;
 ```
 * When `isIsolated === true`, the application renders **only** the target page `<Outlet />` without sidebar, top bars, keyboard handlers, or shortcut dialogs.
 * When `isIsolated === false`, the application mounts:

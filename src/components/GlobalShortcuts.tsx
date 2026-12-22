@@ -4,6 +4,7 @@ import { shortcutManager } from "@/lib/shortcuts/manager";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useWorkspace, type WorkspaceTab } from "@/features/workspace/workspace.store";
 import { useProjection } from "@/stores/projection.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
 import { useSettings } from "@/stores/settings.store";
 
 /**
@@ -549,6 +550,20 @@ export function GlobalShortcuts() {
     description: "Clear the projector screen immediately",
     keys: ["F10"],
     handler: () => send({ type: "STOP" }),
+  });
+  useShortcut({
+    id: "projector.recall-prev",
+    label: "Recall Previous Slide",
+    category: "projector",
+    description: "Snap back to the previously projected verse or song slide",
+    keys: ["Alt+Z"],
+    allowInInput: true,
+    handler: () => {
+      const history = useLiveExtras.getState().recallHistory;
+      const prev = history[1] ?? history[0];
+      if (!prev) return false;
+      send({ type: "LOAD_TEXT", overlay: prev.overlay });
+    },
   });
   useShortcut({
     id: "projector.play-pause",

@@ -293,6 +293,125 @@
       "summary": "Web Speech API hook supporting en-IN and ta-IN voice-to-verse search."
     },
     {
+      "id": "file:routes/stage.tsx",
+      "label": "src/routes/stage.tsx",
+      "type": "route",
+      "path": "src/routes/stage.tsx",
+      "summary": "Isolated /stage confidence monitor showing current slide, next slide preview, clock, countdown timer, and stage/nursery alerts."
+    },
+    {
+      "id": "file:routes/lower-third.tsx",
+      "label": "src/routes/lower-third.tsx",
+      "type": "route",
+      "path": "src/routes/lower-third.tsx",
+      "summary": "Isolated /lower-third OBS/YouTube Live overlay supporting transparent, chroma green, chroma blue, and dark backgrounds with live transitions."
+    },
+    {
+      "id": "file:stores/live-extras.store.ts",
+      "label": "src/stores/live-extras.store.ts",
+      "type": "store",
+      "path": "src/stores/live-extras.store.ts",
+      "summary": "Companion BroadcastChannel-synced store for stage alerts, next slide preview, countdown timer, slide transitions, auto-split long verses, lower-third background, and recall history."
+    },
+    {
+      "id": "file:stores/run-sheet.store.ts",
+      "label": "src/stores/run-sheet.store.ts",
+      "type": "store",
+      "path": "src/stores/run-sheet.store.ts",
+      "summary": "Persisted unified Sunday Service Run Sheet (bible, song, text, announcement, countdown, media cues) with save/load named sheets."
+    },
+    {
+      "id": "file:stores/song-meta.store.ts",
+      "label": "src/stores/song-meta.store.ts",
+      "type": "store",
+      "path": "src/stores/song-meta.store.ts",
+      "summary": "Persisted per-song operator metadata (key, capo, BPM, private notes) and MRU song search history."
+    },
+    {
+      "id": "file:stores/bible-versions.store.ts",
+      "label": "src/stores/bible-versions.store.ts",
+      "type": "store",
+      "path": "src/stores/bible-versions.store.ts",
+      "summary": "Offline JSON/CSV Bible version importer/switcher stored in idb-keyval."
+    },
+    {
+      "id": "file:lib/bible/split-verse.ts",
+      "label": "src/lib/bible/split-verse.ts",
+      "type": "helper",
+      "path": "src/lib/bible/split-verse.ts",
+      "summary": "Auto-splits long Bible verses at natural sentence/clause boundaries for readable projection."
+    },
+    {
+      "id": "file:lib/bible/extract-refs.ts",
+      "label": "src/lib/bible/extract-refs.ts",
+      "type": "helper",
+      "path": "src/lib/bible/extract-refs.ts",
+      "summary": "Extracts English, Tamil, and Tanglish Bible references from pasted sermon notes."
+    },
+    {
+      "id": "file:lib/sync/cloud-sync.ts",
+      "label": "src/lib/sync/cloud-sync.ts",
+      "type": "service",
+      "path": "src/lib/sync/cloud-sync.ts",
+      "summary": "Unified local JSON + optional Supabase church_sync_snapshots backup/sync service."
+    },
+    {
+      "id": "file:features/workspace/WorkspaceStatusBar.tsx",
+      "label": "src/features/workspace/WorkspaceStatusBar.tsx",
+      "type": "component",
+      "path": "src/features/workspace/WorkspaceStatusBar.tsx",
+      "summary": "Workspace footer status bar with projector/remote/Live QR indicators, keybind hints, Recall Previous (Alt+Z), Notes, Run Sheet, Stage/OBS, and Sync triggers."
+    },
+    {
+      "id": "file:features/workspace/RunSheetPanel.tsx",
+      "label": "src/features/workspace/RunSheetPanel.tsx",
+      "type": "component",
+      "path": "src/features/workspace/RunSheetPanel.tsx",
+      "summary": "Slide-over unified Sunday Service Run Sheet panel for mixed cues, announcements, countdowns, and stepping."
+    },
+    {
+      "id": "file:features/workspace/StageAndCountdownDialog.tsx",
+      "label": "src/features/workspace/StageAndCountdownDialog.tsx",
+      "type": "component",
+      "path": "src/features/workspace/StageAndCountdownDialog.tsx",
+      "summary": "Control dialog for /stage, /lower-third, Stage/Nursery alerts, Countdown Timer, slide transitions, and auto-split toggle."
+    },
+    {
+      "id": "file:features/workspace/CloudSyncDialog.tsx",
+      "label": "src/features/workspace/CloudSyncDialog.tsx",
+      "type": "component",
+      "path": "src/features/workspace/CloudSyncDialog.tsx",
+      "summary": "Dialog for Supabase cloud push/pull (with setup SQL guide) and offline JSON snapshot export/import."
+    },
+    {
+      "id": "file:features/bible/SermonNotesDrawer.tsx",
+      "label": "src/features/bible/SermonNotesDrawer.tsx",
+      "type": "component",
+      "path": "src/features/bible/SermonNotesDrawer.tsx",
+      "summary": "Modal allowing operators to paste sermon outlines and auto-extract clickable/queueable Bible references."
+    },
+    {
+      "id": "file:features/bible/BibleVersionsDialog.tsx",
+      "label": "src/features/bible/BibleVersionsDialog.tsx",
+      "type": "component",
+      "path": "src/features/bible/BibleVersionsDialog.tsx",
+      "summary": "Offline JSON/CSV Bible translation importer and active version switcher."
+    },
+    {
+      "id": "file:features/songs/song-tags.ts",
+      "label": "src/features/songs/song-tags.ts",
+      "type": "helper",
+      "path": "src/features/songs/song-tags.ts",
+      "summary": "Parses worship section headers (Verse/Chorus/Bridge/பல்லவி/சரணம்) into color-coded quick-jump pills."
+    },
+    {
+      "id": "file:features/songs/SongSuggestionsDropdown.tsx",
+      "label": "src/features/songs/SongSuggestionsDropdown.tsx",
+      "type": "component",
+      "path": "src/features/songs/SongSuggestionsDropdown.tsx",
+      "summary": "Floating Tanglish→Tamil, song title, and MRU search history dropdown for SongsPanel."
+    },
+    {
       "id": "file:lib/bible/books.ts",
       "label": "src/lib/bible/books.ts",
       "type": "dataset",
