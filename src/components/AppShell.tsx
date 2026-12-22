@@ -357,7 +357,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <ProjectorToggleButton
               projectorOpen={projectorOpen}
-              onToggle={projectorOpen ? closeProjector : openProjector}
+              onToggle={() => (projectorOpen ? closeProjector() : void openProjector())}
             />
             <GlobalFavoritesPopover />
             <button

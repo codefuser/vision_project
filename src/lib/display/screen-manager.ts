@@ -227,6 +227,25 @@ export async function getDisplayDiagnostics(): Promise<DisplayDiagnostics> {
 }
 
 /**
+ * Synchronously pick the best projector screen from already-cached
+ * `ScreenDetails` (returns `null` when not yet cached/granted). Safe to call
+ * right before `window.open()` so browser user-gesture activation is preserved.
+ */
+export function getCachedProjectorScreen(preferredId?: string | null): ScreenInfo | null {
+  if (!cachedDetails?.screens?.length) return null;
+  const all = cachedDetails.screens.map(toInfo);
+  if (preferredId) {
+    const match = all.find((s) => s.id === preferredId);
+    if (match) return match;
+  }
+  const secondaries = all.filter((s) => !s.isPrimary);
+  const external = secondaries.find((s) => !s.isInternal);
+  if (external) return external;
+  if (secondaries[0]) return secondaries[0];
+  return all.find((s) => s.isPrimary) ?? all[0] ?? null;
+}
+
+/**
  * Pick the best target screen for the projector. Preference order:
  *   1. Explicit `preferredId` if the user picked one previously
  *   2. First external (non-internal) screen
