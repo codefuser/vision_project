@@ -1,50 +1,7 @@
 import { create } from "zustand";
-import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
+import { persist, createJSONStorage } from "zustand/middleware";
 import type { GroupedStyles } from "@/lib/broadcast";
-
-/**
- * Debounced localStorage adapter so rapid updates (typing, resizing, dragging)
- * never stall the main thread with synchronous JSON.stringify + I/O.
- */
-function createDebouncedStorage(delayMs = 300): StateStorage {
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  const pending = new Map<string, string>();
-  return {
-    getItem: (name) => {
-      if (typeof localStorage === "undefined") return null;
-      return localStorage.getItem(name);
-    },
-    setItem: (name, value) => {
-      if (typeof localStorage === "undefined") return;
-      pending.set(name, value);
-      const prev = timers.get(name);
-      if (prev) clearTimeout(prev);
-      timers.set(
-        name,
-        setTimeout(() => {
-          timers.delete(name);
-          const v = pending.get(name);
-          pending.delete(name);
-          if (v !== undefined) {
-            try {
-              localStorage.setItem(name, v);
-            } catch {
-              /* quota / private mode */
-            }
-          }
-        }, delayMs),
-      );
-    },
-    removeItem: (name) => {
-      if (typeof localStorage === "undefined") return;
-      const prev = timers.get(name);
-      if (prev) clearTimeout(prev);
-      timers.delete(name);
-      pending.delete(name);
-      localStorage.removeItem(name);
-    },
-  };
-}
+import { createDebouncedStorage } from "@/lib/storage/debounced-storage";
 
 export type WorkspaceTab = "media" | "bible" | "songs" | "text";
 

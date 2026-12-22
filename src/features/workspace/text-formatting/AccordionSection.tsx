@@ -46,14 +46,9 @@ export function AccordionSection({ id, title, icon, badge, defaultOpen = false, 
           )}
         />
       </button>
-      <div
-        className={cn(
-          "overflow-hidden transition-all duration-200 ease-in-out",
-          isOpenActual ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0",
-        )}
-      >
+      {isOpenActual && (
         <div className="p-2.5 pt-2">{children}</div>
-      </div>
+      )}
     </div>
   );
 }

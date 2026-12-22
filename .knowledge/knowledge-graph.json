@@ -426,6 +426,13 @@
       "summary": "Mobile Remote drawer exposing Recall Prev, Run Sheet stepping, Stage/Nursery alerts, Countdown controls, and Slide Transitions."
     },
     {
+      "id": "file:lib/storage/debounced-storage.ts",
+      "label": "src/lib/storage/debounced-storage.ts",
+      "type": "helper",
+      "path": "src/lib/storage/debounced-storage.ts",
+      "summary": "Reusable debounced localStorage StateStorage adapter used by workspace and live-extras Zustand persist stores."
+    },
+    {
       "id": "file:lib/bible/books.ts",
       "label": "src/lib/bible/books.ts",
       "type": "dataset",

@@ -145,9 +145,12 @@ export function TextPanel() {
     if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
   }, []);
 
-  // Sync search/filter/selection to workspace store
+  // Sync search/filter/selection to workspace store (debounced so typing never stalls)
   useEffect(() => {
-    setTextSearch({ query, filter });
+    const t = setTimeout(() => {
+      setTextSearch({ query, filter });
+    }, 150);
+    return () => clearTimeout(t);
   }, [query, filter]);
   useEffect(() => {
     setSelectedTextId(selectedId);

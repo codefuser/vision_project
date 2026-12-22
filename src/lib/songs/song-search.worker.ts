@@ -676,5 +676,24 @@ self.onmessage = (e: MessageEvent) => {
     if (queryId === latestQueryId) {
       self.postMessage({ type: "SEARCH_RESULTS", queryId, hits, searchMs });
     }
+  } else if (type === "SUGGEST") {
+    const q = String(payload?.query ?? "").trim().toLowerCase();
+    const limit = Number(payload?.limit ?? 6);
+    const titles: string[] = [];
+    if (q.length >= 2) {
+      const seen = new Set<string>();
+      for (const data of songsMap.values()) {
+        if (titles.length >= limit) break;
+        const title = data.song.title;
+        if (
+          !seen.has(title) &&
+          (data.titleLower.includes(q) || title.toLowerCase().includes(q))
+        ) {
+          seen.add(title);
+          titles.push(title);
+        }
+      }
+    }
+    self.postMessage({ type: "SUGGEST_RESULTS", queryId, titles });
   }
 };

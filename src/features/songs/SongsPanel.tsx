@@ -27,7 +27,7 @@ import { useSongsRecent } from "@/stores/songs-recent.store";
 import { useWorkspace } from "@/features/workspace/workspace.store";
 import { getSongs, type Song } from "@/lib/songs/loader";
 import { searchSongs, type SongHit } from "@/lib/songs/search";
-import { useSongSearchWorker } from "@/lib/songs/use-song-search-worker";
+import { useSongSearchWorker, suggestSongTitlesInWorker } from "@/lib/songs/use-song-search-worker";
 import { truncateGraphemes } from "@/lib/songs/grapheme";
 import { projectSongSlide } from "@/projection/adapters/song.adapter";
 import { useProjection } from "@/stores/projection.store";
@@ -1073,6 +1073,23 @@ function SongSearchInput({
   }, [open]);
 
   const deferredQuery = useDeferredValue(query);
+  const [workerTitles, setWorkerTitles] = useState<string[]>([]);
+
+  useEffect(() => {
+    const q = deferredQuery.trim();
+    if (q.length < 2) {
+      setWorkerTitles([]);
+      return;
+    }
+    let cancelled = false;
+    void suggestSongTitlesInWorker(q, 6).then((titles) => {
+      if (!cancelled) setWorkerTitles(titles);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [deferredQuery]);
+
   const suggestions = useMemo<SongSuggestionItem[]>(() => {
     const q = deferredQuery.trim().toLowerCase();
     if (!q) return [];
@@ -1080,7 +1097,7 @@ function SongSearchInput({
     const seen = new Set<string>();
     const lastWord = q.split(/\s+/).pop() ?? q;
 
-    // 1. Tanglish → Tamil suggestions
+    // 1. Tanglish → Tamil suggestions (O(dict), tiny)
     if (/^[a-z]+$/.test(lastWord)) {
       const exact = TANGLISH_MAP[lastWord];
       if (exact) {
@@ -1096,22 +1113,16 @@ function SongSearchInput({
       }
     }
 
-    // 2. Song title prefix/contains hits (capped scan for instant typing on 17k+ songs)
-    if (allSongs && q.length >= 2) {
-      let tCount = 0;
-      const scanCap = Math.min(allSongs.length, 3000);
-      for (let i = 0; i < scanCap; i++) {
-        if (tCount >= 6 || out.length >= 12) break;
-        const s = allSongs[i];
-        if (s.title.toLowerCase().includes(q) && !seen.has(s.title)) {
-          seen.add(s.title);
-          out.push({ value: s.title, label: s.title, kind: "title" });
-          tCount++;
-        }
+    // 2. Song title hits pre-searched off-thread in the Web Worker across ALL 17,000+ songs
+    for (const title of workerTitles) {
+      if (out.length >= 12) break;
+      if (!seen.has(title)) {
+        seen.add(title);
+        out.push({ value: title, label: title, kind: "title" });
       }
     }
     return out;
-  }, [deferredQuery, allSongs]);
+  }, [deferredQuery, workerTitles]);
 
   const applySelection = (val: string) => {
     setQuery(val);

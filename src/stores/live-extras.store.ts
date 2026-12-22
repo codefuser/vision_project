@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { TextOverlay } from "@/lib/broadcast";
+import { createDebouncedStorage } from "@/lib/storage/debounced-storage";
 
 export type SlideTransitionMode = "none" | "fade" | "slide" | "blur";
 export type LowerThirdBgMode = "transparent" | "green" | "blue" | "dark";
@@ -240,7 +241,7 @@ export const useLiveExtras = create<LiveExtrasStore>()(
     }),
     {
       name: "vision-live-extras",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createDebouncedStorage(300)),
       version: 1,
       partialize: (s) => ({
         transition: s.transition,

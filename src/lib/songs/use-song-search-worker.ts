@@ -126,6 +126,33 @@ export function removeWorkerSong(songId: number) {
   }
 }
 
+/**
+ * Offload song title autocomplete lookup to the Web Worker across ALL 17,000+ indexed songs.
+ */
+export function suggestSongTitlesInWorker(query: string, limit = 6): Promise<string[]> {
+  const q = query.trim();
+  if (q.length < 2) return Promise.resolve([]);
+  const worker = getSearchWorker();
+  if (!worker || !isGlobalIndexed) return Promise.resolve([]);
+
+  const queryId = ++queryCounter;
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      worker.removeEventListener("message", onMsg);
+      resolve([]);
+    }, 500);
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === "SUGGEST_RESULTS" && e.data.queryId === queryId) {
+        clearTimeout(timeout);
+        worker.removeEventListener("message", onMsg);
+        resolve((e.data.titles as string[]) ?? []);
+      }
+    };
+    worker.addEventListener("message", onMsg);
+    worker.postMessage({ type: "SUGGEST", queryId, payload: { query: q, limit } });
+  });
+}
+
 export function useSongSearchWorker(songs: Song[] | null) {
   const workerRef = useRef<Worker | null>(null);
   const isIndexedRef = useRef(isGlobalIndexed);

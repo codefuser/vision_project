@@ -329,7 +329,7 @@ export function LibraryToolbar({
   ) : null;
 
   return (
-    <header className="flex flex-col border-b border-border bg-card/90 backdrop-blur-md select-none shrink-0">
+    <header className="flex flex-col border-b border-border bg-card select-none shrink-0">
       {/* ==================================================
           ROW 1 = NAVIGATION ONLY
           ================================================== */}

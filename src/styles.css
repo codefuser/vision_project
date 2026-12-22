@@ -587,4 +587,10 @@ html[data-density="compact"] .gap-3 {
   gap: 0.5rem;
 }
 
+/* ── Off-screen rendering optimization for long Settings / History / Playlist lists ── */
+.vp-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
 
