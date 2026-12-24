@@ -73,16 +73,16 @@ export function GlobalFavoritesPopover() {
         <button
           onClick={() => setIsOpen(!isOpen)}
           className={cn(
-            "flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition shadow-md cursor-pointer",
+            "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition",
             isOpen
-              ? "border-amber-400/60 bg-amber-500/20 text-amber-400"
-              : "border-[#2D3348] bg-[#111827] text-amber-400 hover:bg-[#1F2937] hover:border-amber-400/40"
+              ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
+              : "border-border/60 bg-background/40 text-muted-foreground hover:bg-accent hover:text-foreground"
           )}
         >
-          <Star className="h-3.5 w-3.5 fill-current text-amber-400" />
-          <span>Favorites</span>
+          <Star className={cn("h-3.5 w-3.5 text-amber-400/90", (isOpen || totalCount > 0) && "fill-amber-400/80")} />
+          <span className="hidden sm:inline">Favorites</span>
           {totalCount > 0 && (
-            <span className="ml-0.5 rounded-full bg-amber-400/20 px-1.5 py-0.2 text-[10px] font-mono font-bold text-amber-300">
+            <span className="rounded bg-muted px-1.5 py-px font-mono text-[10px] font-semibold text-foreground/80">
               {totalCount}
             </span>
           )}
@@ -91,28 +91,28 @@ export function GlobalFavoritesPopover() {
 
       {/* Floating 380px Popover Box */}
       {isOpen && (
-        <div className="absolute right-0 top-full mt-1.5 z-50 w-[380px] rounded-xl border border-[#2D3348] bg-[#111827]/95 p-3 shadow-2xl backdrop-blur-md text-xs animate-in fade-in slide-in-from-top-1 duration-150 flex flex-col max-h-[460px]">
+        <div className="absolute right-0 top-full mt-1.5 z-50 w-[380px] rounded-xl border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur-md text-xs animate-in fade-in slide-in-from-top-1 duration-150 flex flex-col max-h-[460px]">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-[#2D3348] pb-2 mb-2">
+          <div className="flex items-center justify-between border-b border-border pb-2 mb-2">
             <div className="flex items-center gap-2">
               <Star className="h-4 w-4 fill-current text-amber-400" />
               <span className="font-bold text-foreground text-xs">Starred Favorites</span>
             </div>
             <button
               onClick={() => setIsOpen(false)}
-              className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:bg-[#1F2937] hover:text-foreground"
+              className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
           {/* Category Tabs */}
-          <div className="flex items-center gap-1 border-b border-[#2D3348] pb-2 mb-2 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 border-b border-border pb-2 mb-2 overflow-x-auto no-scrollbar">
             <button
               onClick={() => setActiveCategory("all")}
               className={cn(
                 "px-2 py-1 rounded-md text-[11px] font-semibold transition shrink-0",
-                activeCategory === "all" ? "bg-amber-500/20 text-amber-300" : "text-muted-foreground hover:bg-[#1F2937] hover:text-foreground"
+                activeCategory === "all" ? "bg-amber-500/20 text-amber-500 dark:text-amber-300" : "text-muted-foreground hover:bg-accent hover:text-foreground"
               )}
             >
               All ({totalCount})
@@ -121,7 +121,7 @@ export function GlobalFavoritesPopover() {
               onClick={() => setActiveCategory("bible")}
               className={cn(
                 "px-2 py-1 rounded-md text-[11px] font-semibold transition shrink-0 flex items-center gap-1",
-                activeCategory === "bible" ? "bg-blue-500/20 text-blue-400" : "text-muted-foreground hover:bg-[#1F2937] hover:text-foreground"
+                activeCategory === "bible" ? "bg-blue-500/20 text-blue-500 dark:text-blue-400" : "text-muted-foreground hover:bg-accent hover:text-foreground"
               )}
             >
               <BookOpen className="h-3 w-3 text-blue-400" />
@@ -131,7 +131,7 @@ export function GlobalFavoritesPopover() {
               onClick={() => setActiveCategory("songs")}
               className={cn(
                 "px-2 py-1 rounded-md text-[11px] font-semibold transition shrink-0 flex items-center gap-1",
-                activeCategory === "songs" ? "bg-purple-500/20 text-purple-400" : "text-muted-foreground hover:bg-[#1F2937] hover:text-foreground"
+                activeCategory === "songs" ? "bg-purple-500/20 text-purple-500 dark:text-purple-400" : "text-muted-foreground hover:bg-accent hover:text-foreground"
               )}
             >
               <Music className="h-3 w-3 text-purple-400" />
@@ -141,7 +141,7 @@ export function GlobalFavoritesPopover() {
               onClick={() => setActiveCategory("media")}
               className={cn(
                 "px-2 py-1 rounded-md text-[11px] font-semibold transition shrink-0 flex items-center gap-1",
-                activeCategory === "media" ? "bg-green-500/20 text-green-400" : "text-muted-foreground hover:bg-[#1F2937] hover:text-foreground"
+                activeCategory === "media" ? "bg-green-500/20 text-green-500 dark:text-green-400" : "text-muted-foreground hover:bg-accent hover:text-foreground"
               )}
             >
               <ImageIcon className="h-3 w-3 text-green-400" />
@@ -168,7 +168,7 @@ export function GlobalFavoritesPopover() {
                         void activateBibleFavorite(navigate, fav.book, fav.chapter, fav.verse, fav.displayMode);
                         setIsOpen(false);
                       }}
-                      className="group flex items-center justify-between rounded-lg border border-[#2D3348]/60 bg-[#111827] p-2 hover:border-blue-500/50 hover:bg-[#1F2937] cursor-pointer transition"
+                      className="group flex items-center justify-between rounded-lg border border-border/60 bg-card p-2 hover:border-blue-500/50 hover:bg-accent cursor-pointer transition"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <BookOpen className="h-4 w-4 shrink-0 text-blue-400" />
@@ -215,7 +215,7 @@ export function GlobalFavoritesPopover() {
                         void activateSongFavorite(fav.id, 0);
                         setIsOpen(false);
                       }}
-                      className="group flex items-center justify-between rounded-lg border border-[#2D3348]/60 bg-[#111827] p-2 hover:border-purple-500/50 hover:bg-[#1F2937] cursor-pointer transition"
+                      className="group flex items-center justify-between rounded-lg border border-border/60 bg-card p-2 hover:border-purple-500/50 hover:bg-accent cursor-pointer transition"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Music className="h-4 w-4 shrink-0 text-purple-400" />
@@ -262,7 +262,7 @@ export function GlobalFavoritesPopover() {
                         void activateMediaFavorite(media.id);
                         setIsOpen(false);
                       }}
-                      className="group flex items-center justify-between rounded-lg border border-[#2D3348]/60 bg-[#111827] p-2 hover:border-green-500/50 hover:bg-[#1F2937] cursor-pointer transition"
+                      className="group flex items-center justify-between rounded-lg border border-border/60 bg-card p-2 hover:border-green-500/50 hover:bg-accent cursor-pointer transition"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <div className="h-7 w-7 rounded overflow-hidden bg-black/60 shrink-0 flex items-center justify-center">

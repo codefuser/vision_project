@@ -78,12 +78,20 @@ export function PlaylistsPage() {
         </div>
 
         {playlists.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-12 text-center">
-            <ListVideo className="mx-auto h-10 w-10 text-muted-foreground" />
-            <p className="mt-3 text-sm text-foreground">No playlists yet</p>
-            <p className="text-xs text-muted-foreground">
-              Create one to group media for a service.
+          <div className="rounded-xl border border-dashed border-border bg-card/40 p-12 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <ListVideo className="h-6 w-6" />
+            </div>
+            <p className="mt-3 text-sm font-semibold text-foreground">No playlists yet</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Group background videos, images, and slides for your Sunday service.
             </p>
+            <button
+              onClick={() => setCreating(true)}
+              className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
+            >
+              <Plus className="h-3.5 w-3.5" /> Create First Playlist
+            </button>
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

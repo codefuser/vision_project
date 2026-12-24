@@ -22,6 +22,8 @@ import {
   Loader2,
   Smartphone,
   Monitor,
+  Copy,
+  Check,
 } from "lucide-react";
 
 interface LiveViewerPageProps {
@@ -33,6 +35,10 @@ export function LiveViewerPage({ tokenFromQuery }: LiveViewerPageProps) {
     useViewerLiveQr();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fontScale, setFontScale] = useState(1);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [fitMode, setFitMode] = useState<"fill" | "stage">(() => {
     if (typeof window !== "undefined") {
       const isMobile = window.innerWidth < 768 || window.innerHeight > window.innerWidth;
@@ -184,26 +190,64 @@ export function LiveViewerPage({ tokenFromQuery }: LiveViewerPageProps) {
     };
   }, []);
 
+  const revealControls = () => {
+    setControlsVisible(true);
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => setControlsVisible(false), 3500);
+  };
+
+  useEffect(() => {
+    revealControls();
+    return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    };
+  }, []);
+
+  const copyVerse = () => {
+    if (!textOverlay?.text) return;
+    const payload = textOverlay.reference
+      ? `${textOverlay.reference}\n${textOverlay.text}`
+      : textOverlay.text;
+    void navigator.clipboard?.writeText(payload).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    });
+  };
+
   return (
-    <div className="relative h-screen w-screen bg-black text-white select-none overflow-hidden flex items-center justify-center">
+    <div
+      onMouseMove={revealControls}
+      onTouchStart={revealControls}
+      onClick={revealControls}
+      className="relative h-screen w-screen bg-black text-white select-none overflow-hidden flex items-center justify-center"
+    >
       {/* ── LIVE PROJECTION MIRROR CANVAS (EDGE-TO-EDGE, TRUE 1:1 PROJECTION MIRROR) ───────── */}
-      <ProjectionRenderer
-        textOverlay={textOverlay}
-        textStyle={liveState?.textStyle}
-        groupedStyles={liveState?.groupedStyles}
-        logo={liveState?.logo}
-        mediaUrl={mediaUrl}
-        mediaType={liveState?.mediaType}
-        black={isBlack}
-        scalingMode={liveState?.scalingMode ?? "auto"}
-        fitMode={fitMode}
-        idleMessage="VersoLyn"
-        className="h-full w-full"
-      />
+      <div
+        className="h-full w-full flex items-center justify-center transition-transform duration-150"
+        style={fontScale !== 1 ? { zoom: fontScale } : undefined}
+      >
+        <ProjectionRenderer
+          textOverlay={textOverlay}
+          textStyle={liveState?.textStyle}
+          groupedStyles={liveState?.groupedStyles}
+          logo={liveState?.logo}
+          mediaUrl={mediaUrl}
+          mediaType={liveState?.mediaType}
+          black={isBlack}
+          scalingMode={liveState?.scalingMode ?? "auto"}
+          fitMode={fitMode}
+          idleMessage="VersoLyn"
+          className="h-full w-full"
+        />
+      </div>
 
       {/* ── SUBTLE STATUS BADGE ──────────────────────────────────────────────────────── */}
       {connectionStatus === "connected" && (
-        <div className="absolute top-3 left-3 z-50 pointer-events-none flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-emerald-400 border border-emerald-500/20 backdrop-blur-md opacity-70 hover:opacity-100 transition-opacity select-none shadow-lg">
+        <div
+          className={`absolute top-3 left-3 z-50 pointer-events-none flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-emerald-400 border border-emerald-500/20 backdrop-blur-md transition-opacity duration-300 select-none shadow-lg ${
+            controlsVisible ? "opacity-90" : "opacity-25"
+          }`}
+        >
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
           LIVE
         </div>
@@ -215,8 +259,52 @@ export function LiveViewerPage({ tokenFromQuery }: LiveViewerPageProps) {
         </div>
       )}
 
-      {/* ── MINIMAL FLOATING CONTROLS (FIT MODE TOGGLE + FULLSCREEN) ────────── */}
-      <div className="absolute top-3 right-3 z-50 pointer-events-auto flex items-center gap-2">
+      {/* ── MINIMAL FLOATING CONTROLS (AUTO-HIDE AFTER 3.5S) ────────── */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`absolute top-3 right-3 z-50 flex items-center gap-1.5 transition-opacity duration-300 ${
+          controlsVisible ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        }`}
+      >
+        {/* Personal reading scale A-/A+ (phone only, never affects projector) */}
+        <div className="flex items-center rounded-full bg-black/60 border border-white/15 backdrop-blur-md overflow-hidden shadow-xl">
+          <button
+            type="button"
+            onClick={() => setFontScale((s) => Math.max(0.85, Number((s - 0.1).toFixed(2))))}
+            className="px-2.5 py-1.5 text-[11px] font-bold text-white/80 hover:bg-white/10 hover:text-white cursor-pointer"
+            title="Smaller text on your phone"
+            aria-label="Decrease text size"
+          >
+            A-
+          </button>
+          <button
+            type="button"
+            onClick={() => setFontScale((s) => Math.min(1.4, Number((s + 0.1).toFixed(2))))}
+            className="px-2.5 py-1.5 text-[11px] font-bold text-white/80 hover:bg-white/10 hover:text-white border-l border-white/10 cursor-pointer"
+            title="Larger text on your phone"
+            aria-label="Increase text size"
+          >
+            A+
+          </button>
+        </div>
+
+        {/* 1-tap Copy Verse / Slide */}
+        {textOverlay?.text && (
+          <button
+            type="button"
+            onClick={copyVerse}
+            className="h-8 w-8 rounded-full bg-black/60 hover:bg-black/85 border border-white/15 text-white/80 hover:text-white backdrop-blur-md flex items-center justify-center transition cursor-pointer shadow-xl"
+            title="Copy current verse / text"
+            aria-label="Copy current text"
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
+
         {/* Toggle between Phone Full Screen Fit and 16:9 Stage Mirror */}
         <button
           type="button"

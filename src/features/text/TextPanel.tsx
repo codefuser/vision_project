@@ -298,7 +298,6 @@ export function TextPanel() {
     );
     setActiveSlide(i);
     pushRecent(selected.id, i);
-    toast.success(`${cleanTitle || "Text"} · slide ${i + 1}`);
   };
   const projectAll = async () => {
     if (!selected || slides.length === 0) return;
@@ -568,10 +567,26 @@ export function TextPanel() {
           {/* CENTER — editor */}
           <div className="flex h-full min-h-0 flex-col border-r border-border">
             {!selected ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-muted-foreground">
+              <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
                 <Type className="h-8 w-8 opacity-40" />
-                <div className="text-sm font-medium text-foreground/70">No text selected</div>
-                <div className="text-xs">Select an item on the left or create a new one.</div>
+                <div>
+                  <div className="text-sm font-medium text-foreground/80">No text selected</div>
+                  <div className="mt-0.5 text-xs">
+                    Select an item on the left, create a new one, or start from a church template:
+                  </div>
+                </div>
+                <div className="flex max-w-sm flex-wrap justify-center gap-1.5">
+                  {STARTER_SAMPLES.map((s) => (
+                    <button
+                      key={s.title}
+                      type="button"
+                      onClick={() => handleStarter(s)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-foreground/85 transition hover:border-primary/50 hover:bg-primary/10 hover:text-primary"
+                    >
+                      <Plus className="h-3 w-3" /> {s.title}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
               <>
@@ -733,6 +748,7 @@ export function TextPanel() {
                     const isActive = activeSlide === i;
                     const isProjected = !!projectedText && projectedText.startsWith(s.slice(0, 24));
                     const lineCount = s.split("\n").length;
+                    const isLong = lineCount > 5 || s.length > 180;
                     return (
                       <div
                         key={i}
@@ -741,41 +757,55 @@ export function TextPanel() {
                           project(i);
                         }}
                         className={cn(
-                          "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border-2 bg-card/80 transition-all",
-                          "hover:-translate-y-px hover:border-primary/70 hover:shadow-md",
+                          "group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border bg-card transition-colors duration-100",
+                          "hover:border-primary/70",
                           isProjected
-                            ? "border-primary ring-2 ring-primary/40"
+                            ? "border-2 border-primary ring-1 ring-primary/40"
                             : isActive
-                              ? "border-primary/60"
-                              : "border-border",
+                              ? "border-primary bg-primary/[0.04] ring-1 ring-primary/30"
+                              : "border-border/70",
                         )}
                       >
-                        <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                        <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                           <span>Slide {i + 1}</span>
-                          <span className="text-muted-foreground/60">
-                            · {lineCount} line{lineCount === 1 ? "" : "s"}
+                          <span
+                            title={
+                              isLong
+                                ? "Consider splitting into two slides for better back-row readability"
+                                : "Comfortable line count for projection"
+                            }
+                            className={cn(
+                              "rounded px-1 py-px font-medium normal-case",
+                              isLong
+                                ? "bg-amber-500/15 text-amber-400"
+                                : "text-muted-foreground/70",
+                            )}
+                          >
+                            {lineCount}L{isLong ? " · long" : ""}
                           </span>
-                          {isProjected && (
-                            <span className="ml-auto inline-flex items-center gap-1 rounded bg-primary px-1.5 py-px text-[9px] text-primary-foreground">
-                              <span className="h-1 w-1 animate-pulse rounded-full bg-primary-foreground" />{" "}
-                              Live
-                            </span>
-                          )}
+                          <div className="ml-auto flex items-center gap-1.5">
+                            {!isProjected && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  project(i);
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary/15 px-1.5 py-px text-[9px] font-semibold normal-case text-primary opacity-0 transition-opacity hover:bg-primary hover:text-primary-foreground group-hover:opacity-100 focus:opacity-100"
+                              >
+                                <Send className="h-2.5 w-2.5" /> Project
+                              </button>
+                            )}
+                            {isProjected && (
+                              <span className="inline-flex items-center gap-1 rounded bg-primary px-1.5 py-px text-[9px] text-primary-foreground">
+                                <span className="h-1 w-1 animate-pulse rounded-full bg-primary-foreground" />{" "}
+                                Live
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[14px] leading-relaxed">
+                        <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2 font-sans text-[14px] leading-[1.6] text-foreground/95">
                           {s}
                         </pre>
-                        <div className="flex items-center justify-end border-t border-border/40 bg-muted/20 px-2 py-1">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              project(i);
-                            }}
-                            className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
-                          >
-                            <Send className="h-3 w-3" /> Project
-                          </button>
-                        </div>
                       </div>
                     );
                   })}

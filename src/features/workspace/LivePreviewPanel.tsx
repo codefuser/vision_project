@@ -18,7 +18,10 @@ import {
   Maximize2,
   Minimize2,
   Gauge,
+  Stamp,
+  ChevronRight,
 } from "lucide-react";
+import { useLiveExtras } from "@/stores/live-extras.store";
 import { useProjection } from "@/stores/projection.store";
 import { getMedia } from "@/db/repo";
 import { db } from "@/db/schema";
@@ -52,6 +55,8 @@ export function LivePreviewPanel() {
   const logoEnabled = useLogo((s) => s.enabled);
   const logoCurrent = useLogo((s) => s.current);
   const logoSettings = useLogo((s) => s.settings);
+  const setLogoEnabled = useLogo((s) => s.setEnabled);
+  const nextSlidePreview = useLiveExtras((s) => s.nextSlidePreview);
   const localLogo = { enabled: logoEnabled, current: logoCurrent, settings: logoSettings };
   // Derive objectFit from the persisted projectionScaling setting so the
   // preview mirrors what the projector window actually renders.
@@ -203,10 +208,10 @@ export function LivePreviewPanel() {
         <button
           onClick={() => (projectorOpen ? closeProjector() : void openProjector())}
           className={cn(
-            "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition",
+            "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition",
             projectorOpen
-              ? "bg-destructive/15 text-destructive hover:bg-destructive/25"
-              : "bg-primary text-primary-foreground hover:opacity-90",
+              ? "border-destructive/30 bg-destructive/15 text-destructive hover:bg-destructive/25"
+              : "border-border bg-background/60 text-foreground/85 hover:border-primary/50 hover:bg-accent hover:text-foreground",
           )}
         >
           {projectorOpen ? (
@@ -379,6 +384,19 @@ export function LivePreviewPanel() {
           <span className="hidden sm:inline">{state?.black ? "Show" : "Black"}</span>
         </button>
         <IconBtn
+          onClick={() => setLogoEnabled(!logoEnabled)}
+          title={
+            logoCurrent
+              ? logoEnabled
+                ? "Hide church logo watermark"
+                : "Show church logo watermark"
+              : "No logo uploaded (set in BG & Logo tab)"
+          }
+          active={logoEnabled && Boolean(logoCurrent)}
+        >
+          <Stamp className="h-3.5 w-3.5" />
+        </IconBtn>
+        <IconBtn
           onClick={() => setFullPreview((v) => !v)}
           title={fullPreview ? "Exit full preview" : "Full preview"}
           active={fullPreview}
@@ -447,6 +465,24 @@ export function LivePreviewPanel() {
           <span className="truncate">{media ? media.name : (state?.textOverlay?.reference ?? "—")}</span>
         </div>
       </div>
+
+      {/* Slim Next-Slide Confidence Strip */}
+      {nextSlidePreview && !fullPreview && (
+        <div
+          className="flex shrink-0 items-center gap-2 border-t border-border/70 bg-muted/25 px-2.5 py-1 text-[10px]"
+          title={`${nextSlidePreview.label}\n${nextSlidePreview.text}`}
+        >
+          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/15 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-primary">
+            Next <ChevronRight className="h-2.5 w-2.5" />
+          </span>
+          <span className="shrink-0 font-semibold text-foreground/85">
+            {nextSlidePreview.label}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {nextSlidePreview.text.replace(/\s+/g, " ").trim()}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

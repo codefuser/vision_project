@@ -270,7 +270,7 @@ function RootComponent() {
             <Outlet />
           </AppShell>
         )}
-        <Toaster position="top-right" richColors closeButton />
+        <Toaster position="bottom-right" offset={36} richColors closeButton />
       </GlobalErrorBoundary>
     </QueryClientProvider>
   );

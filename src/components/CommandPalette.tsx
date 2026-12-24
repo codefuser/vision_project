@@ -33,7 +33,16 @@ import {
   SkipBack,
   Star,
   Palette,
+  Tv,
+  LayoutTemplate,
+  ExternalLink,
+  Stamp,
+  Timer,
 } from "lucide-react";
+import { useLogo } from "@/stores/logo.store";
+import { useLiveExtras } from "@/stores/live-extras.store";
+import { useProjection } from "@/stores/projection.store";
+import { toast } from "sonner";
 import { useRegisteredShortcuts } from "@/lib/shortcuts/use-shortcut";
 import { shortcutManager, formatCombo, type ShortcutDef } from "@/lib/shortcuts/manager";
 import { cn } from "@/lib/utils";
@@ -154,6 +163,75 @@ export function CommandPalette() {
         icon: <Keyboard className="h-3.5 w-3.5" />,
         action: () => void navigate({ to: "/shortcuts" }),
         keywords: ["keyboard", "shortcuts", "help"],
+      },
+      {
+        id: "cmd.projector.tab",
+        label: "Open Projector in New Tab",
+        category: "projector",
+        icon: <ExternalLink className="h-3.5 w-3.5" />,
+        action: () => {
+          window.open(`${window.location.origin}/project?projector=1`, "church-projector");
+        },
+        keywords: ["projector", "popup", "output", "tab"],
+      },
+      {
+        id: "cmd.open.stage",
+        label: "Open Stage Confidence Monitor",
+        category: "projector",
+        icon: <Tv className="h-3.5 w-3.5" />,
+        action: () => {
+          window.open(`${window.location.origin}/stage`, "_blank", "noopener");
+        },
+        keywords: ["stage", "monitor", "confidence", "pastor"],
+      },
+      {
+        id: "cmd.open.lower-third",
+        label: "Open OBS Lower-Third Overlay",
+        category: "projector",
+        icon: <LayoutTemplate className="h-3.5 w-3.5" />,
+        action: () => {
+          window.open(`${window.location.origin}/lower-third`, "_blank", "noopener");
+        },
+        keywords: ["obs", "lower third", "stream", "youtube"],
+      },
+      {
+        id: "cmd.toggle.logo",
+        label: "Toggle Church Logo Watermark",
+        category: "projector",
+        icon: <Stamp className="h-3.5 w-3.5" />,
+        action: () => {
+          const s = useLogo.getState();
+          s.setEnabled(!s.enabled);
+          toast.info(s.enabled ? "Logo hidden" : "Logo shown");
+        },
+        keywords: ["logo", "watermark", "hide", "show"],
+      },
+      {
+        id: "cmd.recall.prev",
+        label: "Recall Previous Slide",
+        category: "projector",
+        icon: <History className="h-3.5 w-3.5" />,
+        action: () => {
+          const h = useLiveExtras.getState().recallHistory;
+          const prev = h[1] ?? h[0];
+          if (!prev) {
+            toast.info("No previous slide to recall yet");
+            return;
+          }
+          useProjection.getState().send({ type: "LOAD_TEXT", overlay: prev.overlay });
+        },
+        keywords: ["recall", "previous", "undo", "last"],
+      },
+      {
+        id: "cmd.countdown.5m",
+        label: "Start 5-Minute Service Countdown",
+        category: "projector",
+        icon: <Timer className="h-3.5 w-3.5" />,
+        action: () => {
+          useLiveExtras.getState().startCountdown(300, "Service starts in", false);
+          toast.success("5-minute countdown started");
+        },
+        keywords: ["timer", "countdown", "service", "start"],
       },
     ],
     [navigate],
@@ -277,9 +355,8 @@ export function CommandPalette() {
     >
       {/* Panel */}
       <div
-        className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-border/60 shadow-2xl"
+        className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-popover/95 shadow-2xl"
         style={{
-          background: "rgba(12,12,18,0.96)",
           backdropFilter: "blur(24px)",
           animation: "cp-enter 0.15s ease-out",
         }}

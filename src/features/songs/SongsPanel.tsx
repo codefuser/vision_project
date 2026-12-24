@@ -354,7 +354,6 @@ export function SongsPanel() {
       title: song.title,
       preview: truncateGraphemes(text, 80),
     });
-    toast.success(`${song.title} · slide ${slideIndex + 1}`);
   };
 
   const openSong = (song: Song) => {
@@ -619,16 +618,40 @@ export function SongsPanel() {
         </Tooltip>
       </div>
 
-      {/* Status */}
-      <div className="flex items-center justify-between border-b border-border px-2.5 py-1 text-[10px] text-muted-foreground">
-        <span>
+      {/* Status + 1-click inline filter chips */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border px-2 py-1 text-[10px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1">
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "favorites", label: "Fav" },
+              { id: "recent", label: "Recent" },
+              { id: "most", label: "Most" },
+              { id: "mine", label: "Mine" },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => setFilter(chip.id)}
+              className={cn(
+                "cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-medium transition",
+                filter === chip.id
+                  ? "bg-primary/15 text-primary ring-1 ring-primary/35"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              )}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+        <span className="shrink-0 tabular-nums">
           {loading
-            ? "Loading songs…"
+            ? "Loading…"
             : !query.trim()
-              ? `${results.length} song${results.length === 1 ? "" : "s"} · ${userSongs.length} mine`
+              ? `${results.length} songs · ${userSongs.length} mine`
               : `${results.length} match${results.length === 1 ? "" : "es"}${searchMs != null ? ` · ${searchMs.toFixed(1)}ms` : ""}`}
         </span>
-        <span>தமிழ் • Tanglish · fuzzy · sound-alike</span>
       </div>
       {error && (
         <div className="border-b border-border px-2 py-1 text-[11px] text-destructive">{error}</div>
@@ -728,8 +751,8 @@ function SongList(p: ListProps) {
   const virtualizer = useVirtualizer({
     count: p.results.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => (p.compact ? 110 : 140),
-    overscan: 5,
+    estimateSize: () => (p.compact ? 56 : 72),
+    overscan: 6,
   });
 
   const suggestions = useMemo(() => {
@@ -782,7 +805,8 @@ function SongList(p: ListProps) {
         }
       }}
       onScroll={p.onScroll}
-      className={cn("min-h-0 overflow-y-auto", p.compact && "border-r border-border")}
+      style={{ contain: "layout style paint" }}
+      className={cn("h-full min-h-0 overflow-y-auto", p.compact && "border-r border-border")}
     >
       <div
         style={{
@@ -1037,36 +1061,38 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                       : "border-border/60",
                 )}
               >
-                <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                   <span className={cn("rounded border px-1 py-px text-[9px]", tag.pillClass)}>
                     {tag.short}
                   </span>
                   <span>Slide {i + 1}</span>
                   <span className="text-muted-foreground/60">
-                    · {lines} line{lines === 1 ? "" : "s"}
+                    · {lines}L
                   </span>
-                  {isProjected && (
-                    <span className="ml-auto inline-flex items-center gap-1 rounded bg-primary px-1.5 py-px text-[9px] text-primary-foreground">
-                      <span className="h-1 w-1 animate-pulse rounded-full bg-primary-foreground" />{" "}
-                      Live
-                    </span>
-                  )}
+                  <div className="ml-auto flex items-center gap-1.5">
+                    {!isProjected && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onProject(i);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary/15 px-1.5 py-px text-[9px] font-semibold normal-case text-primary opacity-0 transition-opacity hover:bg-primary hover:text-primary-foreground group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Send className="h-2.5 w-2.5" /> Project
+                      </button>
+                    )}
+                    {isProjected && (
+                      <span className="inline-flex items-center gap-1 rounded bg-primary px-1.5 py-px text-[9px] text-primary-foreground">
+                        <span className="h-1 w-1 animate-pulse rounded-full bg-primary-foreground" />{" "}
+                        Live
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {/* No line-clamp — slide must show full lyric content. */}
-                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[14.5px] leading-[1.65]">
+                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2 font-sans text-[14px] leading-[1.6] text-foreground/95">
                   {s}
                 </pre>
-                <div className="flex items-center justify-end border-t border-border/40 bg-muted/20 px-2 py-1">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onProject(i);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
-                  >
-                    <Send className="h-3 w-3" /> Project
-                  </button>
-                </div>
               </div>
             );
           })}
@@ -1245,6 +1271,28 @@ function SongSearchInput({
   );
 }
 
+const SONG_HL_CACHE = new Map<string, RegExp>();
+
+function getSongHighlightRegex(tokens: string[]): RegExp | null {
+  const valid = tokens.filter((t) => t && t.trim().length >= 2);
+  if (!valid.length) return null;
+  const key = valid.join("\u0000").toLowerCase();
+  const cached = SONG_HL_CACHE.get(key);
+  if (cached) return cached;
+  try {
+    const escaped = valid.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const re = new RegExp(`(${escaped.join("|")})`, "gi");
+    if (SONG_HL_CACHE.size >= 50) {
+      const oldest = SONG_HL_CACHE.keys().next().value;
+      if (oldest !== undefined) SONG_HL_CACHE.delete(oldest);
+    }
+    SONG_HL_CACHE.set(key, re);
+    return re;
+  } catch {
+    return null;
+  }
+}
+
 function HighlightedText({
   text,
   highlightTokens = [],
@@ -1252,37 +1300,30 @@ function HighlightedText({
   text: string;
   highlightTokens?: string[];
 }) {
-  const validTokens = highlightTokens.filter((t) => t && t.trim().length >= 2);
-  if (!validTokens.length) return <>{text}</>;
-  try {
-    const escaped = validTokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    const regex = new RegExp(`(${escaped.join("|")})`, "gi");
-    const parts = text.split(regex);
-    return (
-      <>
-        {parts.map((part, i) =>
-          i % 2 === 1 ? (
-            <mark key={i} className="bg-primary/20 text-primary font-bold px-0.5 rounded">
-              {part}
-            </mark>
-          ) : (
-            <span key={i}>{part}</span>
-          ),
-        )}
-      </>
-    );
-  } catch (e) {
-    return <>{text}</>;
-  }
+  const regex = getSongHighlightRegex(highlightTokens);
+  if (!regex) return <>{text}</>;
+  const parts = text.split(regex);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <mark key={i} className="bg-primary/20 text-primary font-semibold px-0.5 rounded">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
 }
 
 const SongRow = memo(
   function SongRow({
     virtualItem,
-    virtualizer,
     hit,
     song,
-    slideIdx,
     isSelected,
     isActive,
     isFav,
@@ -1294,122 +1335,117 @@ const SongRow = memo(
     removeFav,
     onEdit,
     onDelete,
-    query,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }: any) {
     const songMeta = useSongMeta((s) => s.bySongId[song.id]);
+    const matchLine =
+      hit.contextLines?.find((l: { isMatch?: boolean; text: string }) => l.isMatch)?.text ||
+      hit.matchedLine ||
+      hit.firstLine ||
+      "";
+    const rowHeight = compact ? 56 : 72;
     return (
       <div
         key={virtualItem.key}
-        data-index={virtualItem.index}
-        ref={virtualizer.measureElement}
-        className={cn(
-          "absolute left-0 top-0 w-full px-2 py-1 transition-colors",
-          isActive && !isSelected && "bg-muted/30",
-          isSelected && "bg-accent text-accent-foreground",
-        )}
+        className="absolute left-0 top-0 w-full px-1.5"
         style={{
+          height: rowHeight,
           transform: `translateY(${virtualItem.start}px)`,
+          contain: "layout style paint",
         }}
       >
         <div
           className={cn(
-            "group flex cursor-pointer items-start justify-between rounded-md p-2 hover:bg-muted/50",
-            isSelected && "bg-accent text-accent-foreground hover:bg-accent/90",
-            isActive && "ring-1 ring-ring/50",
+            "group flex h-full cursor-pointer items-center justify-between gap-2 rounded-md border-l-2 px-2 transition-colors duration-100",
+            isSelected
+              ? "border-l-primary bg-primary/10 text-foreground"
+              : isActive
+                ? "border-l-primary/60 bg-muted/40 text-foreground"
+                : "border-l-transparent hover:bg-muted/35",
           )}
           onClick={() => onOpen(song)}
           onDoubleClick={() => onProject(song)}
         >
-          <div className="min-w-0 flex-1 pr-4">
-            <div className="flex items-center gap-2 mb-1">
-              <span className={cn("font-semibold truncate", compact ? "text-sm" : "text-base")}>
-                <HighlightedText text={song.title || hit.firstLine} highlightTokens={hit.highlightTokens} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              {isFav && (
+                <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />
+              )}
+              <span className={cn("truncate font-semibold", compact ? "text-[13px]" : "text-sm")}>
+                <HighlightedText
+                  text={song.title || hit.firstLine}
+                  highlightTokens={hit.highlightTokens}
+                />
               </span>
               {isMine && (
-                <span className="rounded bg-primary/10 px-1 text-[10px] text-primary">Mine</span>
+                <span className="shrink-0 rounded bg-primary/15 px-1 text-[9px] font-medium text-primary">
+                  Mine
+                </span>
               )}
               {songMeta?.key && (
                 <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9px] font-bold text-emerald-400">
                   {songMeta.key}
                 </span>
               )}
-              {songMeta?.bpm && (
-                <span className="shrink-0 rounded bg-sky-500/15 px-1 text-[9px] font-bold text-sky-400">
-                  {songMeta.bpm}
-                </span>
-              )}
+              <span className="ml-auto shrink-0 text-[9px] tabular-nums text-muted-foreground/60">
+                {song.slides.length}s
+              </span>
             </div>
-
-
-
-            <div className="mt-1.5 space-y-0.5 border-l-2 border-primary/30 pl-2 max-w-[95%]">
-              {hit.contextLines.map((line: any, i: number) => (
-                <div
-                  key={i}
-                  className={cn(
-                    "truncate text-[11px]",
-                    line.isMatch ? "text-foreground/90 font-medium text-[12px]" : "opacity-60"
-                  )}
-                >
-                  {i === 0 && hit.contextLines.length > 1 && !line.isMatch && "... "}
-                  <HighlightedText text={line.text} highlightTokens={hit.highlightTokens} />
-                  {i === hit.contextLines.length - 1 && hit.contextLines.length > 1 && !line.isMatch && " ..."}
-                </div>
-              ))}
-            </div>
+            {matchLine && (
+              <div className="mt-0.5 truncate text-[11px] text-muted-foreground/85">
+                <HighlightedText text={matchLine} highlightTokens={hit.highlightTokens} />
+              </div>
+            )}
           </div>
-          <div className="flex flex-col items-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-            <div className="flex items-center gap-1">
-              <button
-                title={isFav ? "Remove Favorite" : "Add Favorite"}
-                className={cn(
-                  "p-1.5 hover:bg-background/80 rounded",
-                  isFav ? "text-yellow-500" : "text-muted-foreground",
-                )}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isFav) removeFav(song.id);
-                  else addFav({ id: song.id, title: song.title });
-                }}
-              >
-                <Star className="h-4 w-4" fill={isFav ? "currentColor" : "none"} />
-              </button>
-              {!compact && isMine && (
-                <>
-                  <button
-                    className="p-1.5 hover:bg-background/80 rounded text-muted-foreground hover:text-foreground"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onEdit(song.id);
-                    }}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
-                    className="p-1.5 hover:bg-background/80 rounded text-muted-foreground hover:text-destructive"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(song.id);
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </>
+          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <button
+              title={isFav ? "Remove Favorite" : "Add Favorite"}
+              className={cn(
+                "rounded p-1 hover:bg-background/80",
+                isFav ? "text-amber-400" : "text-muted-foreground",
               )}
-              {!compact && (
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isFav) removeFav(song.id);
+                else addFav({ id: song.id, title: song.title });
+              }}
+            >
+              <Star className="h-3.5 w-3.5" fill={isFav ? "currentColor" : "none"} />
+            </button>
+            {!compact && isMine && (
+              <>
                 <button
-                  title="Project Song"
-                  className="p-1.5 hover:bg-primary/20 rounded text-primary"
+                  className="rounded p-1 text-muted-foreground hover:bg-background/80 hover:text-foreground"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onProject(song);
+                    onEdit(song.id);
                   }}
                 >
-                  <Send className="h-4 w-4" />
+                  <Pencil className="h-3.5 w-3.5" />
                 </button>
-              )}
-            </div>
+                <button
+                  className="rounded p-1 text-muted-foreground hover:bg-background/80 hover:text-destructive"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(song.id);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+            {!compact && (
+              <button
+                title="Project Song"
+                className="rounded p-1 text-primary hover:bg-primary/20"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onProject(song);
+                }}
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1421,13 +1457,9 @@ const SongRow = memo(
     prev.isActive === next.isActive &&
     prev.isFav === next.isFav &&
     prev.isMine === next.isMine &&
-    prev.slideIdx === next.slideIdx &&
-    prev.query === next.query &&
     prev.compact === next.compact &&
-    prev.projectedText === next.projectedText &&
     prev.hit.song.id === next.hit.song.id &&
     prev.hit.score === next.hit.score &&
     prev.hit.matchedLine === next.hit.matchedLine &&
-    prev.hit.firstLine === next.hit.firstLine &&
-    prev.hit.contextLines.length === next.hit.contextLines.length
+    prev.hit.firstLine === next.hit.firstLine
 );

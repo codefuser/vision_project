@@ -343,19 +343,27 @@ function DateGroupHeader({ label }: { label: string }) {
 function EmptyState({ hasQuery }: { hasQuery: boolean }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted/30">
-        <span className="text-2xl opacity-50">{hasQuery ? "🔍" : "📋"}</span>
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-2xl">
+        <span className="opacity-80">{hasQuery ? "🔍" : "📋"}</span>
       </div>
       <div>
-        <p className="text-sm font-semibold text-foreground/80">
+        <p className="text-sm font-semibold text-foreground/90">
           {hasQuery ? "No sessions found" : "No sessions yet"}
         </p>
-        <p className="mt-1 max-w-xs text-[11px] text-muted-foreground/60">
+        <p className="mt-1 max-w-xs text-xs text-muted-foreground">
           {hasQuery
             ? "Try a different search term or clear the filters."
-            : "Your service history will appear here automatically as you use VersoLyn."}
+            : "Your service history records automatically whenever you project verses, songs, or media."}
         </p>
       </div>
+      {!hasQuery && (
+        <a
+          href="/project"
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
+        >
+          Open Projection Workspace
+        </a>
+      )}
     </div>
   );
 }

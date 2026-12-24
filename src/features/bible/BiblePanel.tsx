@@ -58,6 +58,7 @@ import { useWorkspace } from "@/features/workspace/workspace.store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { BibleSuggestionsDropdown } from "./BibleSuggestionsDropdown";
+import { BibleBookChapterPopover } from "./BibleBookChapterPopover";
 import { BookRangeFilter } from "./BookRangeFilter";
 import { BibleQueueView } from "./BibleQueueView";
 import { BibleVersionsDialog } from "./BibleVersionsDialog";
@@ -681,7 +682,6 @@ export function BiblePanel() {
       ref: `${metaPrimary.name} ${h.chapter}:${h.verse}`,
       text: h.text,
     });
-    toast.success(`Projecting ${metaPrimary.name} ${h.chapter}:${h.verse}${partSuffix}`);
   };
 
   const projectCombinedSelected = () => {
@@ -726,7 +726,6 @@ export function BiblePanel() {
       chapter: first.chapter,
       verse: first.verse,
     });
-    toast.success(`Projecting ${refEn} (${items.length} verses)`);
   };
 
   const projectQueuedVerse = (item: QueuedVerse) => {
@@ -751,7 +750,6 @@ export function BiblePanel() {
       chapter: item.chapter,
       verse: item.verse,
     });
-    toast.success(`Projecting ${item.refEn}`);
   };
 
   const projectAt = (i: number) => {
@@ -1173,7 +1171,7 @@ export function BiblePanel() {
     count: rows.length,
     getScrollElement: () => listRef.current,
     estimateSize: () => 165,
-    overscan: 3,
+    overscan: 4,
   });
 
   colsRef.current = cols;
@@ -1446,9 +1444,17 @@ export function BiblePanel() {
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="truncate font-semibold text-foreground/90">
-                {primaryLang === "ta" ? chapterMeta.nameTa : chapterMeta.name} {chapterCtx.chapter}
-              </span>
+              <BibleBookChapterPopover
+                lang={primaryLang}
+                currentBook={chapterCtx.book}
+                currentChapter={chapterCtx.chapter}
+                onSelect={(bookName, ch) => {
+                  const nextQuery = `${bookName} ${ch}`;
+                  setQuery(nextQuery);
+                  setBibleSearch({ query: nextQuery });
+                  setSearchMode("reference");
+                }}
+              />
               <button
                 type="button"
                 disabled={chapterCtx.chapter >= chapterMeta.chapters}
@@ -1671,6 +1677,7 @@ export function BiblePanel() {
                         width: "100%",
                         transform: `translateY(${virtualRow.start}px)`,
                         paddingBottom: "0.75rem",
+                        contain: "layout style paint",
                       }}
                     >
                       <div
