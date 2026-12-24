@@ -120,10 +120,7 @@ export function WorkspaceTabsPanel() {
 
   return (
     <div
-      className={cn(
-        "flex h-full min-h-0 flex-col border-t-2 bg-card transition-colors",
-        focus.isActive ? "border-t-primary" : "border-t-transparent",
-      )}
+      className="flex h-full min-h-0 flex-col bg-card"
       onFocus={focus.onFocus}
       onMouseDown={focus.onFocus}
       tabIndex={focus.tabIndex}

@@ -805,8 +805,8 @@ function SongList(p: ListProps) {
         }
       }}
       onScroll={p.onScroll}
-      style={{ contain: "strict" }}
-      className={cn("min-h-0 overflow-y-auto", p.compact && "border-r border-border")}
+      style={{ contain: "layout style paint" }}
+      className={cn("h-full min-h-0 overflow-y-auto", p.compact && "border-r border-border")}
     >
       <div
         style={{
