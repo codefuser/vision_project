@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { create } from "zustand";
 import {
   DEFAULT_GROUPED_STYLES,
@@ -52,7 +53,10 @@ export const useProjection = create<ProjectionStore>((set, get) => ({
     ch.onmessage = (ev) => {
       const data = ev.data;
       if (data?.type === "STATE") set({ state: data as ProjectionState });
-      if (data?.type === "PROJECTOR_OPEN") set({ projectorOpen: true });
+      if (data?.type === "PROJECTOR_OPEN") {
+        toast.dismiss("projector-popup-blocked");
+        set({ projectorOpen: true });
+      }
       if (data?.type === "PROJECTOR_CLOSED")
         set({ projectorOpen: false, windowRef: null, state: null });
     };
@@ -81,18 +85,59 @@ export const useProjection = create<ProjectionStore>((set, get) => ({
     //    browsers to silently block the popup.
     const cachedScreen = getCachedProjectorScreen(preferred);
     const features = buildPopupFeatures(cachedScreen);
-    const popupUrl = `${window.location.origin}/project`;
+    const popupUrl = `${window.location.origin}/project?projector=1`;
     let w: Window | null = null;
     try {
       w = window.open(popupUrl, "church-projector", features);
     } catch (e) {
       logger.error("window.open threw for projector popup", e);
     }
+    // Some browsers/extensions block sized `popup=yes` windows while allowing
+    // a plain tab opened via window.open(url, name).
+    if (!w || w.closed) {
+      logger.warn("Sized projector popup blocked; retrying as standard tab", {
+        returnedNull: w === null,
+        immediatelyClosed: Boolean(w?.closed),
+      });
+      try {
+        w = window.open(popupUrl, "church-projector");
+      } catch (e) {
+        logger.error("window.open tab fallback threw for projector", e);
+      }
+    }
     if (!w || w.closed) {
       const message =
-        "Projector popup was blocked. Allow popups for this site in your browser address bar and try again.";
-      logger.error("Projector popup blocked by browser");
-      toast.error(message, { duration: 6000 });
+        "Projector popup was blocked. Allow popups in Site Settings (left of the URL) or open the projector in a new tab.";
+      logger.error("Projector popup blocked by browser", {
+        url: popupUrl,
+        returnedNull: w === null,
+        immediatelyClosed: Boolean(w?.closed),
+      });
+      toast.error("Projector popup was blocked", {
+        id: "projector-popup-blocked",
+        duration: 15000,
+        description: createElement(
+          "div",
+          { className: "mt-1 flex flex-col gap-2 text-xs leading-snug" },
+          createElement(
+            "span",
+            null,
+            "Your browser or an extension blocked window.open(). Allow popups in Site Settings (icon left of URL), or click below to open it directly in a tab:",
+          ),
+          createElement(
+            "a",
+            {
+              href: popupUrl,
+              target: "church-projector",
+              rel: "noopener",
+              className:
+                "inline-flex w-fit items-center rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90",
+              onClick: () => toast.dismiss("projector-popup-blocked"),
+            },
+            "Open Projector in New Tab",
+          ),
+        ),
+      });
       return {
         ok: false,
         window: null,
@@ -102,6 +147,7 @@ export const useProjection = create<ProjectionStore>((set, get) => ({
       };
     }
 
+    toast.dismiss("projector-popup-blocked");
     set({ windowRef: w, projectorOpen: true, lastScreen: cachedScreen });
     logger.info("Projector opened", {
       screen: cachedScreen?.label ?? "default",

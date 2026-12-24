@@ -23,7 +23,11 @@ function ProjectRoute() {
   // Compute mode synchronously to avoid the "loading" black-flash on every nav.
   const [mode] = useState<"popup" | "control">(() => {
     if (typeof window === "undefined") return "control";
-    return window.opener && window.name === "church-projector" ? "popup" : "control";
+    return (window.opener && window.name === "church-projector") ||
+      window.name === "church-projector" ||
+      new URLSearchParams(window.location.search).get("projector") === "1"
+      ? "popup"
+      : "control";
   });
 
   if (mode === "popup") return <ProjectionWindow />;

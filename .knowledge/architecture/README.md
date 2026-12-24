@@ -60,11 +60,12 @@ The application detects its execution context and isolates behavior dynamically:
 * **Layout**: Wrapped inside `AppShell` with full sidebar navigation, status bar, command palette (`Ctrl+K`), global shortcuts, and diagnostics.
 * **Responsibilities**: Media preparation, live cueing, scripture and song searching, playlist ordering, session recording.
 
-### B. Projector Output Window (Popup Mode)
-* **Route**: `/project` opened via `window.open('/project', 'church-projector', ...)`
-* **Detection Invariant**: `window.opener != null && window.name === 'church-projector'`
+### B. Projector Output Window (Popup / Tab Mode)
+* **Route**: `/project?projector=1` opened via `window.open('${origin}/project?projector=1', 'church-projector', ...)`
+* **Detection Invariant**: `(pathname === '/project' || pathname.startsWith('/project/'))` AND (`window.name === 'church-projector'` OR `?projector=1` query param). Does NOT require `window.opener`, so plain-tab fallback links (`rel="noopener"`) work identically even when popup-blocker extensions block `window.open()`.
+* **Fallback Chain**: `openProjector()` tries a sized `popup=yes` window first (synchronously in the click gesture), retries once as a plain tab (`window.open(url, 'church-projector')`) if blocked, and if both are blocked shows a `toast.error` with a real clickable `<a href="/project?projector=1" target="church-projector" rel="noopener">Open Projector in New Tab</a>` link.
 * **Layout**: Complete isolation (`isIsolated = true` in `__root.tsx`). Strips `AppShell`, `GlobalShortcuts`, `ShortcutsDialog`, and command palettes.
-* **Rendering**: Mounts `ProjectionWindow.tsx`, maintaining a pure 16:9 canvas with hardware-accelerated text rendering, video playback, and logo watermarks.
+* **Rendering**: Mounts `ProjectionWindow.tsx`, maintaining a pure 16:9 canvas with hardware-accelerated text rendering, video playback, and logo watermarks. Syncs via `BroadcastChannel('church-projection')`.
 
 ### C. Mobile Remote Controller
 * **Route**: `/remote`
