@@ -437,7 +437,14 @@
       "label": "src/features/bible/VerseCard.tsx",
       "type": "component",
       "path": "src/features/bible/VerseCard.tsx",
-      "summary": "Memoized Bible verse card component with distinct bilingual <mark> highlighting, opposite-language badge, favorite, and Queue/Run Sheet toggle."
+      "summary": "Memoized Bible verse card component with LRU-cached bilingual <mark> regex highlighting, opposite-language badge, favorite, hover-reveal Project action, and Queue/Run Sheet toggle."
+    },
+    {
+      "id": "file:features/bible/BibleBookChapterPopover.tsx",
+      "label": "src/features/bible/BibleBookChapterPopover.tsx",
+      "type": "component",
+      "path": "src/features/bible/BibleBookChapterPopover.tsx",
+      "summary": "Visual 66-book OT/NT grid and chapter tile popover for 2-tap Bible navigation."
     },
     {
       "id": "file:lib/bible/books.ts",
@@ -654,6 +661,7 @@
     "byTask": {
       "bible_search_and_projection": [
         "src/features/bible/BiblePanel.tsx",
+        "src/features/bible/BibleBookChapterPopover.tsx",
         "src/features/bible/BibleSuggestionsDropdown.tsx",
         "src/features/bible/BookRangeFilter.tsx",
         "src/features/bible/BibleQueueView.tsx",

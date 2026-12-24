@@ -1,4 +1,4 @@
-import React, { useState, Suspense } from "react";
+import React, { useLayoutEffect, useRef, useState, Suspense } from "react";
 import {
   Image as ImageIcon,
   BookOpen,
@@ -73,6 +73,16 @@ export function WorkspaceTabsPanel() {
   const toggleCollapsed = useWorkspace((s) => s.toggleTabsCollapsed);
   const active = TABS.find((t) => t.id === activeTab) ?? TABS[0];
   const focus = useFocusZone(active.focus);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
+
+  useLayoutEffect(() => {
+    const idx = TABS.findIndex((t) => t.id === activeTab);
+    const el = tabRefs.current[idx];
+    if (el) {
+      setIndicator({ left: el.offsetLeft + 10, width: Math.max(12, el.offsetWidth - 20) });
+    }
+  }, [activeTab, collapsed]);
 
   // Activate the shortcut scope only while that tab is showing
   useShortcutScope("bible", activeTab === "bible");
@@ -111,8 +121,8 @@ export function WorkspaceTabsPanel() {
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 flex-col bg-card",
-        focus.isActive && "ring-1 ring-primary/40",
+        "flex h-full min-h-0 flex-col border-t-2 bg-card transition-colors",
+        focus.isActive ? "border-t-primary" : "border-t-transparent",
       )}
       onFocus={focus.onFocus}
       onMouseDown={focus.onFocus}
@@ -121,16 +131,28 @@ export function WorkspaceTabsPanel() {
       <div
         role="tablist"
         aria-label="Workspace tabs"
-        className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-muted/30 px-1"
+        className="relative flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-muted/30 px-1"
       >
-        {TABS.map((t) => (
+        {TABS.map((t, idx) => (
           <TabBarButton
             key={t.id}
             tab={t}
             isActive={t.id === activeTab}
+            buttonRef={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             onClick={() => setActiveTab(t.id)}
           />
         ))}
+        {/* Smooth GPU sliding active-tab underline */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0 left-0 h-[2px] rounded-full bg-primary transition-[transform,width] duration-200 ease-out"
+          style={{
+            transform: `translateX(${indicator.left}px)`,
+            width: indicator.width,
+          }}
+        />
         <Tooltip content="Collapse workspace" side="left">
           <button
             onClick={toggleCollapsed}
@@ -211,16 +233,19 @@ function TabRailButton({
 function TabBarButton({
   tab,
   isActive,
+  buttonRef,
   onClick,
 }: {
   tab: TabDef;
   isActive: boolean;
+  buttonRef?: (el: HTMLButtonElement | null) => void;
   onClick: () => void;
 }) {
   const Icon = tab.icon;
   return (
     <ShortcutTooltip id={tab.shortcutId} label={tab.label} side="bottom">
       <button
+        ref={buttonRef}
         onClick={onClick}
         role="tab"
         aria-selected={isActive}
@@ -228,7 +253,7 @@ function TabBarButton({
         className={cn(
           "relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150",
           isActive
-            ? "bg-background text-foreground shadow-sm after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary"
+            ? "bg-background text-foreground shadow-sm"
             : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
         )}
       >

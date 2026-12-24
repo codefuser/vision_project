@@ -210,7 +210,14 @@ export function ProjectionWorkspace() {
                           <LivePreviewPanel />
                         </Panel>
                       )}
-                      {visible.preview && visible.textFormat && <VHandle />}
+                      {visible.preview && visible.textFormat && (
+                        <VHandle
+                          onDoubleClick={() => {
+                            setTextFormatCollapsed(false);
+                            textFormatPanelRef.current?.resize(TEXT_FORMAT_DEFAULT_SIZE);
+                          }}
+                        />
+                      )}
                       {visible.textFormat && (
                         <Panel
                           id="text-format"
@@ -243,7 +250,11 @@ export function ProjectionWorkspace() {
                 </div>
               )}
               {leftVisible && visible.tabs && (
-                <HHandle onPointerDown={startHorizontalDrag} active={isDraggingHorizontal} />
+                <HHandle
+                  onPointerDown={startHorizontalDrag}
+                  onDoubleClick={() => setLeftPanelWidth(380)}
+                  active={isDraggingHorizontal}
+                />
               )}
               {visible.tabs && (
                 <div
@@ -284,9 +295,11 @@ export function ProjectionWorkspace() {
 
 function HHandle({
   onPointerDown,
+  onDoubleClick,
   active,
 }: {
   onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onDoubleClick?: () => void;
   active: boolean;
 }) {
   return (
@@ -294,19 +307,25 @@ function HHandle({
       role="separator"
       aria-orientation="vertical"
       onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
+      title="Drag to resize · Double-click to reset"
       className={cn(
-        "relative w-1.5 shrink-0 cursor-col-resize bg-transparent transition hover:bg-primary/40",
+        "group relative w-1.5 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/35",
         active && "bg-primary/60",
       )}
     >
-      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border" />
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-primary/70" />
     </div>
   );
 }
-function VHandle() {
+function VHandle({ onDoubleClick }: { onDoubleClick?: () => void }) {
   return (
-    <Separator className="relative h-1.5 bg-transparent transition data-[separator-state=hover]:bg-primary/40 data-[separator-state=drag]:bg-primary/60 hover:bg-primary/40">
-      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border" />
+    <Separator
+      onDoubleClick={onDoubleClick}
+      title="Drag to resize · Double-click to reset"
+      className="group relative h-1.5 bg-transparent transition-colors data-[separator-state=hover]:bg-primary/35 data-[separator-state=drag]:bg-primary/60 hover:bg-primary/35"
+    >
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border transition-colors group-hover:bg-primary/70" />
     </Separator>
   );
 }

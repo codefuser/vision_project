@@ -9,6 +9,35 @@ export interface VerseDisplayHit {
   pair?: VerseHit;
 }
 
+const REGEX_CACHE_LIMIT = 50;
+const highlightRegexCache = new Map<string, { regex: RegExp; lowered: Set<string> }>();
+
+function getHighlightMatcher(terms: string[]): { regex: RegExp; lowered: Set<string> } | null {
+  const clean = Array.from(
+    new Set(terms.map((t) => t.normalize("NFC").trim()).filter((t) => t.length >= 1)),
+  );
+  if (clean.length === 0) return null;
+  clean.sort((a, b) => b.length - a.length);
+  const key = clean.join("\u0000").toLowerCase();
+  const cached = highlightRegexCache.get(key);
+  if (cached) return cached;
+  try {
+    const escaped = clean.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const entry = {
+      regex: new RegExp(`(${escaped})`, "gi"),
+      lowered: new Set(clean.map((t) => t.toLowerCase())),
+    };
+    if (highlightRegexCache.size >= REGEX_CACHE_LIMIT) {
+      const oldest = highlightRegexCache.keys().next().value;
+      if (oldest !== undefined) highlightRegexCache.delete(oldest);
+    }
+    highlightRegexCache.set(key, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
 export function HighlightedVerseText({
   text,
   terms,
@@ -19,40 +48,30 @@ export function HighlightedVerseText({
   isTamil?: boolean;
 }) {
   if (!terms || terms.length === 0) return <>{text}</>;
-  const clean = Array.from(
-    new Set(terms.map((t) => t.normalize("NFC").trim()).filter((t) => t.length >= 1)),
+  const matcher = getHighlightMatcher(terms);
+  if (!matcher) return <>{text}</>;
+  const parts = text.split(matcher.regex);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) => {
+        const isMatch = i % 2 === 1 && matcher.lowered.has(part.toLowerCase());
+        return isMatch ? (
+          <mark
+            key={i}
+            className={cn(
+              "rounded-sm px-0.5 font-semibold text-foreground",
+              isTamil ? "bg-sky-400/30" : "bg-amber-400/35",
+            )}
+          >
+            {part}
+          </mark>
+        ) : (
+          part
+        );
+      })}
+    </>
   );
-  if (clean.length === 0) return <>{text}</>;
-  try {
-    const escaped = clean
-      .sort((a, b) => b.length - a.length)
-      .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      .join("|");
-    const regex = new RegExp(`(${escaped})`, "gi");
-    const parts = text.split(regex);
-    return (
-      <>
-        {parts.map((part, i) => {
-          const isMatch = clean.some((term) => part.toLowerCase() === term.toLowerCase());
-          return isMatch ? (
-            <mark
-              key={i}
-              className={cn(
-                "rounded-sm px-0.5 font-semibold text-foreground",
-                isTamil ? "bg-sky-400/30" : "bg-amber-400/35",
-              )}
-            >
-              {part}
-            </mark>
-          ) : (
-            part
-          );
-        })}
-      </>
-    );
-  } catch {
-    return <>{text}</>;
-  }
 }
 
 export const VerseCard = memo(function VerseCard({

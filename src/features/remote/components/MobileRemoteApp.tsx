@@ -638,26 +638,40 @@ export function MobileRemoteApp() {
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => sendCommand({ action: "TRANSPORT", subAction: "PREV" })}
+                onClick={() => {
+                  try {
+                    navigator.vibrate?.(12);
+                  } catch {
+                    /* ignore */
+                  }
+                  sendCommand({ action: "TRANSPORT", subAction: "PREV" });
+                }}
                 disabled={isLiveSong && songSlideIndex !== undefined && songSlideIndex <= 0}
-                className="h-8 w-8 rounded-lg bg-secondary/80 hover:bg-secondary text-secondary-foreground flex items-center justify-center disabled:opacity-30 cursor-pointer active:scale-95 transition"
+                className="h-10 w-10 rounded-xl bg-secondary/80 hover:bg-secondary text-secondary-foreground flex items-center justify-center disabled:opacity-30 cursor-pointer active:scale-95 transition"
                 title={isLiveVerse ? "Previous Verse" : "Previous Slide"}
               >
-                <SkipBack className="w-3.5 h-3.5" />
+                <SkipBack className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => sendCommand({ action: "TRANSPORT", subAction: "NEXT" })}
+                onClick={() => {
+                  try {
+                    navigator.vibrate?.(12);
+                  } catch {
+                    /* ignore */
+                  }
+                  sendCommand({ action: "TRANSPORT", subAction: "NEXT" });
+                }}
                 disabled={
                   isLiveSong &&
                   songSlideIndex !== undefined &&
                   songTotalSlides !== undefined &&
                   songSlideIndex >= songTotalSlides - 1
                 }
-                className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center disabled:opacity-30 cursor-pointer active:scale-95 transition shadow-xs"
+                className="h-10 w-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center disabled:opacity-30 cursor-pointer active:scale-95 transition shadow-xs"
                 title={isLiveVerse ? "Next Verse" : "Next Slide"}
               >
-                <SkipForward className="w-3.5 h-3.5" />
+                <SkipForward className="w-4 h-4" />
               </button>
             </div>
           )}
@@ -679,7 +693,10 @@ export function MobileRemoteApp() {
       <nav className="h-14 px-4 border-t border-border/80 bg-card flex items-center justify-around shrink-0 text-xs font-semibold z-20 pb-safe shadow-md">
         <button
           type="button"
-          onClick={() => setActiveTab("verse")}
+          onClick={() => {
+            try { navigator.vibrate?.(8); } catch { /* ignore */ }
+            setActiveTab("verse");
+          }}
           className={cn(
             "flex-1 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer active:scale-95",
             activeTab === "verse"
@@ -696,7 +713,10 @@ export function MobileRemoteApp() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("song")}
+          onClick={() => {
+            try { navigator.vibrate?.(8); } catch { /* ignore */ }
+            setActiveTab("song");
+          }}
           className={cn(
             "flex-1 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer active:scale-95",
             activeTab === "song"
@@ -713,7 +733,10 @@ export function MobileRemoteApp() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("media")}
+          onClick={() => {
+            try { navigator.vibrate?.(8); } catch { /* ignore */ }
+            setActiveTab("media");
+          }}
           className={cn(
             "flex-1 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer active:scale-95",
             activeTab === "media"
@@ -730,7 +753,10 @@ export function MobileRemoteApp() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("text")}
+          onClick={() => {
+            try { navigator.vibrate?.(8); } catch { /* ignore */ }
+            setActiveTab("text");
+          }}
           className={cn(
             "flex-1 h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer active:scale-95",
             activeTab === "text"
