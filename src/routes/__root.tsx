@@ -242,9 +242,13 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
-  // Detect projector popup
+  // Detect projector popup (also supports ?projector=1 tab fallback when window.opener is absent)
   const isProjectorPopup =
-    typeof window !== "undefined" && window.opener != null && window.name === "church-projector";
+    (pathname === "/project" || pathname.startsWith("/project/")) &&
+    typeof window !== "undefined" &&
+    ((window.opener != null && window.name === "church-projector") ||
+      window.name === "church-projector" ||
+      new URLSearchParams(window.location.search).get("projector") === "1");
 
   // Detect mobile remote page, live viewer, stage monitor, and OBS lower-third
   const isRemote = pathname === "/remote" || pathname.startsWith("/remote/");
