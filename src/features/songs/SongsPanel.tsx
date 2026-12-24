@@ -354,7 +354,6 @@ export function SongsPanel() {
       title: song.title,
       preview: truncateGraphemes(text, 80),
     });
-    toast.success(`${song.title} · slide ${slideIndex + 1}`);
   };
 
   const openSong = (song: Song) => {
@@ -619,16 +618,40 @@ export function SongsPanel() {
         </Tooltip>
       </div>
 
-      {/* Status */}
-      <div className="flex items-center justify-between border-b border-border px-2.5 py-1 text-[10px] text-muted-foreground">
-        <span>
+      {/* Status + 1-click inline filter chips */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border px-2 py-1 text-[10px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1">
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "favorites", label: "Fav" },
+              { id: "recent", label: "Recent" },
+              { id: "most", label: "Most" },
+              { id: "mine", label: "Mine" },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => setFilter(chip.id)}
+              className={cn(
+                "cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-medium transition",
+                filter === chip.id
+                  ? "bg-primary/15 text-primary ring-1 ring-primary/35"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              )}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+        <span className="shrink-0 tabular-nums">
           {loading
-            ? "Loading songs…"
+            ? "Loading…"
             : !query.trim()
-              ? `${results.length} song${results.length === 1 ? "" : "s"} · ${userSongs.length} mine`
+              ? `${results.length} songs · ${userSongs.length} mine`
               : `${results.length} match${results.length === 1 ? "" : "es"}${searchMs != null ? ` · ${searchMs.toFixed(1)}ms` : ""}`}
         </span>
-        <span>தமிழ் • Tanglish · fuzzy · sound-alike</span>
       </div>
       {error && (
         <div className="border-b border-border px-2 py-1 text-[11px] text-destructive">{error}</div>
@@ -1037,36 +1060,38 @@ function SlidePane({ song, activeSlide, onSelect, onProject, onEdit, projectedTe
                       : "border-border/60",
                 )}
               >
-                <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                   <span className={cn("rounded border px-1 py-px text-[9px]", tag.pillClass)}>
                     {tag.short}
                   </span>
                   <span>Slide {i + 1}</span>
                   <span className="text-muted-foreground/60">
-                    · {lines} line{lines === 1 ? "" : "s"}
+                    · {lines}L
                   </span>
-                  {isProjected && (
-                    <span className="ml-auto inline-flex items-center gap-1 rounded bg-primary px-1.5 py-px text-[9px] text-primary-foreground">
-                      <span className="h-1 w-1 animate-pulse rounded-full bg-primary-foreground" />{" "}
-                      Live
-                    </span>
-                  )}
+                  <div className="ml-auto flex items-center gap-1.5">
+                    {!isProjected && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onProject(i);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary/15 px-1.5 py-px text-[9px] font-semibold normal-case text-primary opacity-0 transition-opacity hover:bg-primary hover:text-primary-foreground group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Send className="h-2.5 w-2.5" /> Project
+                      </button>
+                    )}
+                    {isProjected && (
+                      <span className="inline-flex items-center gap-1 rounded bg-primary px-1.5 py-px text-[9px] text-primary-foreground">
+                        <span className="h-1 w-1 animate-pulse rounded-full bg-primary-foreground" />{" "}
+                        Live
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {/* No line-clamp — slide must show full lyric content. */}
-                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[14.5px] leading-[1.65]">
+                <pre className="flex-1 whitespace-pre-wrap break-words px-3 py-2 font-sans text-[14px] leading-[1.6] text-foreground/95">
                   {s}
                 </pre>
-                <div className="flex items-center justify-end border-t border-border/40 bg-muted/20 px-2 py-1">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onProject(i);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
-                  >
-                    <Send className="h-3 w-3" /> Project
-                  </button>
-                </div>
               </div>
             );
           })}

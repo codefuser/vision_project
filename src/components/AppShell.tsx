@@ -17,7 +17,26 @@ import {
   History,
   Smartphone,
   Radio,
+  ChevronDown,
+  ExternalLink,
+  Tv,
+  LayoutTemplate,
+  MonitorCheck,
+  MonitorOff,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  getDisplayDiagnostics,
+  requestScreenDetails,
+  type ScreenInfo,
+} from "@/lib/display/screen-manager";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { useSettings } from "@/stores/settings.store";
 import { useProjection } from "@/stores/projection.store";
@@ -300,12 +319,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               onClick={() => setDialogOpen(true)}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 cursor-pointer rounded-md px-2.5 text-xs font-medium transition",
+                "inline-flex h-7 items-center gap-1.5 cursor-pointer rounded-md border px-2 text-xs font-medium transition",
                 session?.connectedDevices.length
-                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25"
+                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25"
                   : session
-                    ? "bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500/25"
-                    : "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground",
+                    ? "bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25"
+                    : "border-border/60 bg-background/40 text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
               title={
                 session?.connectedDevices.length
@@ -329,10 +348,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               onClick={() => setLiveQrDialogOpen(true)}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 cursor-pointer rounded-md px-2.5 text-xs font-medium transition",
+                "inline-flex h-7 items-center gap-1.5 cursor-pointer rounded-md border px-2 text-xs font-medium transition",
                 isLiveQrActive
-                  ? "bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25"
-                  : "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground",
+                  ? "bg-sky-500/15 text-sky-400 border-sky-500/30 hover:bg-sky-500/25"
+                  : "border-border/60 bg-background/40 text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
               title={
                 isLiveQrActive
@@ -358,6 +377,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             <ProjectorToggleButton
               projectorOpen={projectorOpen}
               onToggle={() => (projectorOpen ? closeProjector() : void openProjector())}
+              onOpenOnScreen={(screenId) => {
+                if (typeof localStorage !== "undefined") {
+                  localStorage.setItem("projector.preferredScreenId", screenId);
+                }
+                void openProjector(screenId);
+              }}
+              onClose={closeProjector}
             />
             <GlobalFavoritesPopover />
             <button
@@ -435,27 +461,168 @@ const NavItem = memo(({
 function ProjectorToggleButton({
   projectorOpen,
   onToggle,
+  onOpenOnScreen,
+  onClose,
 }: {
   projectorOpen: boolean;
   onToggle: () => void;
+  onOpenOnScreen: (screenId: string) => void;
+  onClose: () => void;
 }) {
+  const [screens, setScreens] = useState<ScreenInfo[]>([]);
+  const [preferredId, setPreferredId] = useState<string | null>(() =>
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("projector.preferredScreenId")
+      : null,
+  );
+
+  const loadScreens = (promptIfNeeded = false) => {
+    void (async () => {
+      if (promptIfNeeded) {
+        await requestScreenDetails();
+      }
+      const diag = await getDisplayDiagnostics();
+      setScreens(diag.all);
+      if (typeof localStorage !== "undefined") {
+        setPreferredId(localStorage.getItem("projector.preferredScreenId"));
+      }
+    })();
+  };
+
   return (
-    <ShortcutTooltip id="projector.toggle" label={projectorOpen ? "Close Projector" : "Open Projector"}>
-      <button
-        onClick={onToggle}
-        aria-label={projectorOpen ? "Close Projector" : "Open Projector"}
-        className={cn(
-          "inline-flex h-7 items-center gap-1.5 cursor-pointer rounded-md px-2.5 text-xs font-medium transition",
-          projectorOpen
-            ? "bg-destructive/15 text-destructive hover:bg-destructive/25"
-            : "bg-primary text-primary-foreground hover:opacity-90",
-        )}
+    <div className="inline-flex items-center">
+      <ShortcutTooltip
+        id="projector.toggle"
+        label={projectorOpen ? "Close Projector" : "Open Projector"}
       >
-        <MonitorPlay className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">
-          {projectorOpen ? "Close Projector" : "Open Projector"}
-        </span>
-      </button>
-    </ShortcutTooltip>
+        <button
+          onClick={onToggle}
+          aria-label={projectorOpen ? "Close Projector" : "Open Projector"}
+          className={cn(
+            "inline-flex h-7 items-center gap-1.5 cursor-pointer rounded-l-md px-2.5 text-xs font-semibold transition",
+            projectorOpen
+              ? "bg-destructive/15 text-destructive hover:bg-destructive/25"
+              : "bg-primary text-primary-foreground hover:opacity-90",
+          )}
+        >
+          <MonitorPlay className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">
+            {projectorOpen ? "Close Projector" : "Open Projector"}
+          </span>
+        </button>
+      </ShortcutTooltip>
+      <DropdownMenu onOpenChange={(open) => open && loadScreens(false)}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Projector output options"
+            title="Projector & display options"
+            className={cn(
+              "inline-flex h-7 w-6 cursor-pointer items-center justify-center rounded-r-md border-l text-xs transition",
+              projectorOpen
+                ? "border-destructive/25 bg-destructive/15 text-destructive hover:bg-destructive/25"
+                : "border-primary-foreground/20 bg-primary text-primary-foreground hover:opacity-90",
+            )}
+          >
+            <ChevronDown className="h-3 w-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            Projector Output
+          </DropdownMenuLabel>
+          <DropdownMenuItem onClick={onToggle} className="cursor-pointer gap-2 text-xs">
+            {projectorOpen ? (
+              <>
+                <MonitorOff className="h-3.5 w-3.5 text-destructive" />
+                <span>Close Projector</span>
+              </>
+            ) : (
+              <>
+                <MonitorPlay className="h-3.5 w-3.5 text-primary" />
+                <span>Open Popup (Auto-Monitor)</span>
+              </>
+            )}
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="cursor-pointer gap-2 text-xs">
+            <a href="/project?projector=1" target="church-projector" rel="noopener">
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>Open in New Tab</span>
+            </a>
+          </DropdownMenuItem>
+          {projectorOpen && (
+            <DropdownMenuItem onClick={onClose} className="cursor-pointer gap-2 text-xs text-destructive">
+              <MonitorOff className="h-3.5 w-3.5" />
+              <span>Force Close Window</span>
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            Secondary Displays
+          </DropdownMenuLabel>
+          <DropdownMenuItem asChild className="cursor-pointer gap-2 text-xs">
+            <a href="/stage" target="_blank" rel="noopener">
+              <Tv className="h-3.5 w-3.5" />
+              <span>Stage Confidence Monitor</span>
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="cursor-pointer gap-2 text-xs">
+            <a href="/lower-third" target="_blank" rel="noopener">
+              <LayoutTemplate className="h-3.5 w-3.5" />
+              <span>OBS Lower-Third Overlay</span>
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="flex items-center justify-between text-[10px] uppercase tracking-wide text-muted-foreground">
+            <span>Target Display</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                loadScreens(true);
+              }}
+              className="cursor-pointer text-[9px] font-semibold normal-case text-primary hover:underline"
+            >
+              Detect
+            </button>
+          </DropdownMenuLabel>
+          {screens.length === 0 ? (
+            <DropdownMenuItem
+              onClick={() => loadScreens(true)}
+              className="cursor-pointer gap-2 text-xs text-muted-foreground"
+            >
+              <MonitorCheck className="h-3.5 w-3.5" />
+              <span>Detect connected displays…</span>
+            </DropdownMenuItem>
+          ) : (
+            screens.map((sc) => (
+              <DropdownMenuItem
+                key={sc.id}
+                onClick={() => {
+                  setPreferredId(sc.id);
+                  onOpenOnScreen(sc.id);
+                }}
+                className="cursor-pointer gap-2 text-xs"
+              >
+                <MonitorCheck
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    preferredId === sc.id ? "text-primary" : "opacity-40",
+                  )}
+                />
+                <span className="flex-1 truncate">
+                  {sc.label}
+                  {sc.isPrimary ? " (Primary)" : ""}
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {sc.width}×{sc.height}
+                </span>
+              </DropdownMenuItem>
+            ))
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

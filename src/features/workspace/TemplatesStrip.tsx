@@ -32,6 +32,7 @@ export function TemplatesStrip() {
   const setGalleryOpen = useWorkspace((s) => s.setGalleryOpen);
   const [open, setOpen] = useState(() => wsThemesOpen);
   const [active, setActive] = useState<string | null>(wsActiveTemplate ?? activeTemplateId());
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const customCount = useCustomTemplates((s) => s.templates.length);
   const recents = useThemeFavorites((s) => s.recents);
   const customThemes = useCustomTemplates((s) => s.templates);
@@ -96,6 +97,8 @@ export function TemplatesStrip() {
                     applyTemplate(t.id);
                     setActive(t.id);
                   }}
+                  onMouseEnter={() => setHoveredId(t.id)}
+                  onMouseLeave={() => setHoveredId((prev) => (prev === t.id ? null : prev))}
                   title={`${t.name} — ${t.description}`}
                   className={cn(
                     "group relative flex w-[112px] shrink-0 cursor-pointer flex-col overflow-hidden rounded-md border text-left transition",
@@ -127,6 +130,42 @@ export function TemplatesStrip() {
               );
             })}
           </div>
+          {/* Safe theme audition box — preview before applying live */}
+          {(() => {
+            const previewPreset = hoveredId ? quick.find((q) => q.id === hoveredId) : null;
+            if (!previewPreset) return null;
+            return (
+              <div
+                className="relative mt-1.5 flex aspect-[16/7] w-full flex-col items-center justify-center overflow-hidden rounded-md border border-primary/40 px-3 text-center"
+                style={{
+                  background:
+                    previewPreset.background.gradient ?? previewPreset.background.color ?? "#000",
+                }}
+              >
+                <span className="absolute left-1.5 top-1 rounded bg-black/55 px-1.5 py-px text-[8px] font-bold uppercase tracking-wider text-white/90">
+                  Preview · {previewPreset.name}
+                </span>
+                <span
+                  className="text-[11px] font-semibold opacity-80"
+                  style={{
+                    color: previewPreset.perGroup?.reference?.color ?? previewPreset.text.color ?? "#fff",
+                  }}
+                >
+                  யோவான் 3:16 · John 3:16
+                </span>
+                <span
+                  className="mt-0.5 line-clamp-2 text-[13px] font-bold leading-snug"
+                  style={{
+                    color: previewPreset.text.color ?? "#ffffff",
+                    fontFamily: previewPreset.text.fontFamily,
+                    textShadow: previewPreset.text.shadow ? "0 1px 4px rgba(0,0,0,.7)" : undefined,
+                  }}
+                >
+                  தேவன் தம்முடைய ஒரேபேறான குமாரனை…
+                </span>
+              </div>
+            );
+          })()}
         </div>
       )}
       <ThemeGalleryDialog

@@ -200,7 +200,12 @@ export const VerseCard = memo(function VerseCard({
             onSelect(false);
             onProject();
           }}
-          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground transition hover:opacity-90"
+          className={cn(
+            "ml-auto inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold transition",
+            isProjected
+              ? "bg-primary/15 text-primary hover:bg-primary hover:text-primary-foreground"
+              : "bg-primary/15 text-primary opacity-0 hover:bg-primary hover:text-primary-foreground group-hover:opacity-100 focus:opacity-100",
+          )}
           title="Project verse (Enter)"
         >
           <Send className="h-3 w-3" /> Project

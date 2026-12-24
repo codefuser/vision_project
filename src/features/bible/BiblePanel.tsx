@@ -681,7 +681,6 @@ export function BiblePanel() {
       ref: `${metaPrimary.name} ${h.chapter}:${h.verse}`,
       text: h.text,
     });
-    toast.success(`Projecting ${metaPrimary.name} ${h.chapter}:${h.verse}${partSuffix}`);
   };
 
   const projectCombinedSelected = () => {
@@ -726,7 +725,6 @@ export function BiblePanel() {
       chapter: first.chapter,
       verse: first.verse,
     });
-    toast.success(`Projecting ${refEn} (${items.length} verses)`);
   };
 
   const projectQueuedVerse = (item: QueuedVerse) => {
@@ -751,7 +749,6 @@ export function BiblePanel() {
       chapter: item.chapter,
       verse: item.verse,
     });
-    toast.success(`Projecting ${item.refEn}`);
   };
 
   const projectAt = (i: number) => {

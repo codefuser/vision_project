@@ -73,16 +73,16 @@ export function GlobalFavoritesPopover() {
         <button
           onClick={() => setIsOpen(!isOpen)}
           className={cn(
-            "flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition shadow-md cursor-pointer",
+            "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition",
             isOpen
-              ? "border-amber-400/60 bg-amber-500/20 text-amber-400"
-              : "border-[#2D3348] bg-[#111827] text-amber-400 hover:bg-[#1F2937] hover:border-amber-400/40"
+              ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
+              : "border-border/60 bg-background/40 text-muted-foreground hover:bg-accent hover:text-foreground"
           )}
         >
-          <Star className="h-3.5 w-3.5 fill-current text-amber-400" />
-          <span>Favorites</span>
+          <Star className={cn("h-3.5 w-3.5 text-amber-400/90", (isOpen || totalCount > 0) && "fill-amber-400/80")} />
+          <span className="hidden sm:inline">Favorites</span>
           {totalCount > 0 && (
-            <span className="ml-0.5 rounded-full bg-amber-400/20 px-1.5 py-0.2 text-[10px] font-mono font-bold text-amber-300">
+            <span className="rounded bg-muted px-1.5 py-px font-mono text-[10px] font-semibold text-foreground/80">
               {totalCount}
             </span>
           )}
